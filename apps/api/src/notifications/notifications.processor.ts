@@ -1,0 +1,37 @@
+﻿import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
+import { Worker } from 'bullmq';
+import Redis from 'ioredis';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+@Injectable()
+export class NotificationsProcessor implements OnModuleInit {
+  private logger = new Logger('Notifications');
+  constructor(private prisma: PrismaService, private audit: AuditService, private realtime: RealtimeGateway) {}
+  onModuleInit() {
+    const connection = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', { maxRetriesPerRequest: null });
+    new Worker('ack-escalation', async (job) => {
+      const { caseId, assignmentId, kind } = job.data as any;
+      if (kind === 'CREW_ASSIGNMENT' && assignmentId) {
+        const a = await this.prisma.dispatchAssignment.findUnique({ where: { id: assignmentId } });
+        if (a?.status === 'PENDING') {
+          await this.prisma.dispatchAssignment.update({ where: { id: assignmentId }, data: { status: 'TIMED_OUT' } });
+          await this.prisma.ambulance.update({ where: { id: a.ambulanceId }, data: { status: 'AVAILABLE' } });
+          await this.prisma.emergencyCase.update({ where: { id: caseId }, data: { status: 'TRIAGED', assignedAmbulanceId: null, events: { create: { type: 'DISPATCH_TIMEOUT_ESCALATED', eventTime: new Date() } } } });
+          await this.audit.record({ action: 'DISPATCH_TIMEOUT_ESCALATION', entity: 'DispatchAssignment', entityId: assignmentId });
+          this.realtime.emitToRoom('dispatch', 'dispatch.reassign-needed', { caseId, reason: 'CREW_TIMEOUT' });
+        }
+      }
+      if (kind === 'HOSPITAL_PREALERT') {
+        const alerts = await this.prisma.preAlert.findMany({ where: { caseId, status: 'PENDING' } });
+        for (const al of alerts) {
+          await this.prisma.preAlert.update({ where: { id: al.id }, data: { status: 'ESCALATED', escalationLevel: { increment: 1 } } });
+          await this.prisma.caseEvent.create({ data: { caseId, type: 'PREALERT_ESCALATED', eventTime: new Date(), payload: { preAlertId: al.id } } });
+          this.realtime.emitToRoom('hospital:' + al.hospitalId, 'prealert.escalated', { id: al.id });
+          this.realtime.emitToRoom('dispatch', 'prealert.escalated', { id: al.id, caseId });
+        }
+      }
+    }, { connection });
+    this.logger.log('Escalation worker started');
+  }
+}

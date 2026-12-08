@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.next/
+.env
+.env.*
+!.env.example
+.neon
+.vscode/mcp.json
+.agents/
+skills-lock.json
+*.log
