@@ -1,13 +1,79 @@
-﻿generator client { provider = "prisma-client-js" }
-datasource db { provider = "postgresql"; url = env("DATABASE_URL") }
+generator client {
+  provider = "prisma-client-js"
+}
 
-enum Role { PATIENT CALL_HANDLER CLINICAL_SUPERVISOR AMBULANCE_CREW HOSPITAL_RECEPTION CLINICIAN DUTY_COORDINATOR WARD_MANAGER SYSTEM_ADMIN }
-enum CaseStatus { RECEIVED CALLBACK_CONFIRMED TRIAGED ASSIGNED ACCEPTED DEPARTED AT_SCENE ASSESSED TRANSPORTING AT_HOSPITAL HANDOVER_ACCEPTED CLOSED }
-enum Priority { P1 P2 P3 }
-enum AmbulanceStatus { AVAILABLE ASSIGNED TRAVELLING AT_SCENE TRANSPORTING AT_HOSPITAL CLEANING OFF_DUTY }
-enum AssignmentStatus { PENDING ACCEPTED DECLINED TIMED_OUT CANCELLED }
-enum BedReadiness { REQUESTED ALLOCATED PREPARING READY UNAVAILABLE }
-enum AlertStatus { PENDING DELIVERED ACKNOWLEDGED ESCALATED FAILED }
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PATIENT
+  CALL_HANDLER
+  CLINICAL_SUPERVISOR
+  AMBULANCE_CREW
+  HOSPITAL_RECEPTION
+  CLINICIAN
+  DUTY_COORDINATOR
+  WARD_MANAGER
+  SYSTEM_ADMIN
+}
+
+enum CaseStatus {
+  RECEIVED
+  CALLBACK_CONFIRMED
+  TRIAGED
+  ASSIGNED
+  ACCEPTED
+  DEPARTED
+  AT_SCENE
+  ASSESSED
+  TRANSPORTING
+  AT_HOSPITAL
+  HANDOVER_ACCEPTED
+  CLOSED
+}
+
+enum Priority {
+  P1
+  P2
+  P3
+}
+
+enum AmbulanceStatus {
+  AVAILABLE
+  ASSIGNED
+  TRAVELLING
+  AT_SCENE
+  TRANSPORTING
+  AT_HOSPITAL
+  CLEANING
+  OFF_DUTY
+}
+
+enum AssignmentStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  TIMED_OUT
+  CANCELLED
+}
+
+enum BedReadiness {
+  REQUESTED
+  ALLOCATED
+  PREPARING
+  READY
+  UNAVAILABLE
+}
+
+enum AlertStatus {
+  PENDING
+  DELIVERED
+  ACKNOWLEDGED
+  ESCALATED
+  FAILED
+}
 
 model User {
   id           String   @id @default(cuid())
@@ -24,8 +90,9 @@ model User {
   hospital     Hospital? @relation(fields: [hospitalId], references: [id])
   ambulance    Ambulance? @relation(fields: [ambulanceId], references: [id])
   auditLogs    AuditLog[]
+ ownedCases   EmergencyCase[] @relation("caseOwner")
 }
-
+ 
 model Patient {
   id        String   @id @default(cuid())
   temporary Boolean  @default(false)
