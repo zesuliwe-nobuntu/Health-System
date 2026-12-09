@@ -79,6 +79,14 @@ describe('HospitalService (BE-HOSP-01)', () => {
     await expect(service.updateBed('b1', { staffed: false }, actor)).rejects.toThrow(BadRequestException);
   });
 
+  it('updates bed readiness via updateBed when staffed', async () => {
+    prisma.bed.findUnique.mockResolvedValue({ id: 'b1', label: 'Bay 1', staffed: true, readiness: BedReadiness.PREPARING });
+    prisma.bed.update.mockResolvedValue({ id: 'b1', label: 'Bay 1', staffed: true, readiness: BedReadiness.READY, lastConfirmedAt: new Date() });
+    const res = await service.updateBed('b1', { readiness: BedReadiness.READY }, actor);
+    expect(res.readiness).toBe(BedReadiness.READY);
+    expect(realtime.emitToRoom).toHaveBeenCalledWith('dispatch', 'bed.updated', res);
+  });
+
   it('prevents marking a bed READY when not staffed', async () => {
     prisma.bed.findUnique.mockResolvedValue({ id: 'b1', staffed: false, readiness: BedReadiness.UNAVAILABLE });
     await expect(service.setBedReadiness('b1', BedReadiness.READY, actor)).rejects.toThrow(BadRequestException);

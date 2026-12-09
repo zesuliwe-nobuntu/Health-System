@@ -78,6 +78,11 @@ export class UpdateBedDto {
   @IsBoolean()
   staffed?: boolean;
 
+  @ApiPropertyOptional({ enum: BedReadiness })
+  @IsOptional()
+  @IsIn(Object.values(BedReadiness))
+  readiness?: BedReadiness;
+
   @ApiPropertyOptional({ example: 'Dr. N. Mokoena' })
   @IsOptional()
   @IsString()

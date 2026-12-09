@@ -210,10 +210,12 @@ export class HospitalService {
   async updateBed(bedId: string, dto: UpdateBedDto, actor: { id: string; role: string }) {
     const existing = await this.prisma.bed.findUnique({ where: { id: bedId } });
     if (!existing) throw new NotFoundException({ code: 'BED_NOT_FOUND', message: 'Bed not found' });
-    if (dto.staffed === false && existing.readiness === BedReadiness.READY) {
+    const nextStaffed = dto.staffed ?? existing.staffed;
+    const nextReadiness = dto.readiness ?? existing.readiness;
+    if (nextReadiness === BedReadiness.READY && !nextStaffed) {
       throw new BadRequestException({
         code: 'NOT_STAFFED',
-        message: 'Cannot remove staff from a READY space; update readiness first',
+        message: 'A space cannot be marked ready without assigned staff',
       });
     }
     const updated = await this.prisma.bed.update({
@@ -221,7 +223,12 @@ export class HospitalService {
       data: {
         ...(dto.label !== undefined ? { label: dto.label } : {}),
         ...(dto.staffed !== undefined ? { staffed: dto.staffed } : {}),
-        ...(dto.responsiblePerson !== undefined ? { responsiblePerson: dto.responsiblePerson } : {}),
+        ...(dto.readiness !== undefined
+          ? { readiness: dto.readiness, lastConfirmedAt: new Date(), responsiblePerson: dto.responsiblePerson ?? actor.id }
+          : {}),
+        ...(dto.readiness === undefined && dto.responsiblePerson !== undefined
+          ? { responsiblePerson: dto.responsiblePerson }
+          : {}),
       },
     });
     await this.audit.record({
@@ -229,10 +236,14 @@ export class HospitalService {
       action: 'BED_UPDATED',
       entity: 'Bed',
       entityId: bedId,
-      before: { label: existing.label, staffed: existing.staffed, responsiblePerson: existing.responsiblePerson },
-      after: { label: updated.label, staffed: updated.staffed, responsiblePerson: updated.responsiblePerson },
+      before: { label: existing.label, staffed: existing.staffed, readiness: existing.readiness, responsiblePerson: existing.responsiblePerson },
+      after: { label: updated.label, staffed: updated.staffed, readiness: updated.readiness, responsiblePerson: updated.responsiblePerson },
     });
-    return updated;
+    const result = this.withStaleFlag(updated);
+    if (dto.readiness !== undefined) {
+      this.realtime.emitToRoom('dispatch', 'bed.updated', result);
+    }
+    return result;
   }
 
   async deleteBed(bedId: string, actor: { id: string; role: string }) {
