@@ -1,4 +1,4 @@
-﻿import { Module, MiddlewareConsumer } from '@nestjs/common';
+import { Module, MiddlewareConsumer } from '@nestjs/common';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { AuditModule } from './audit/audit.module';
@@ -11,11 +11,14 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { HospitalModule } from './hospital/hospital.module';
 import { IdempotencyMiddleware } from './common/idempotency.middleware';
+import { EncryptionService } from './common/encryption.service';
 import { HealthController } from './health.controller';
+
 @Module({
   imports: [PrismaModule, RedisModule, RealtimeModule, AuditModule, NotificationsModule,
     AuthModule, UsersModule, EmergencyModule, DispatchModule, LocationModule, HospitalModule],
   controllers: [HealthController],
+  providers: [EncryptionService],
 })
 export class AppModule {
   configure(consumer: MiddlewareConsumer) { consumer.apply(IdempotencyMiddleware).forRoutes('*'); }
