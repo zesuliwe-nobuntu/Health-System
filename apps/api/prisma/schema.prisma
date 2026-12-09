@@ -253,9 +253,14 @@ model AuditLog {
   after      Json?
   reason     String?
   requestId  String?
+  reviewStatus String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  reviewNote   String?
   eventTime  DateTime @default(now())
   uploadTime DateTime @default(now())
   @@index([entity, entityId])
+  @@index([action, reviewStatus])
 }
 
 model CaseCounter {
