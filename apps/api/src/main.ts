@@ -10,7 +10,11 @@ async function bootstrap() {
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.useGlobalInterceptors(new EnvelopeInterceptor());
   const cfg = new DocumentBuilder().setTitle('ECP API').setVersion('1.0').addBearerAuth().addSecurityRequirements('bearer').build();
-  SwaggerModule.setup('/docs', app, SwaggerModule.createDocument(app, cfg));
+  SwaggerModule.setup('/docs', app, SwaggerModule.createDocument(app, cfg), {
+  swaggerOptions: {
+    persistAuthorization: true,
+  },
+});
   await app.listen(Number(process.env.PORT ?? 3001));
 }
 bootstrap();
