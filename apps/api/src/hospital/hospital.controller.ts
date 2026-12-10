@@ -1,126 +1,133 @@
-﻿
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { ApiProperty } from '@nestjs/swagger';
 import {
-  IsEnum,
+  IsArray,
   IsIn,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
+  Max,
+  Min,
 } from 'class-validator';
-
-import { HospitalService } from './hospital.service';
+import { CreateEmergencyRequestDto } from '@ecp/shared-types';
+import { EmergencyService } from './emergency.service';
+import { AuditService } from '../audit/audit.service';
 import { Roles } from '../common/auth.decorators';
 import { RolesGuard } from '../common/roles.guard';
-import { BedReadiness, Priority } from '@ecp/shared-types';
 
-class BedDto {
-  @IsIn(Object.values(BedReadiness))
-  readiness!: BedReadiness;
-}
-
-class PreAlertBodyDto {
-  @ApiProperty({ example: 'cmxhdbwhb0000uidpeyf3ptms' })
+class CreateEmergencyRequestBodyDto implements CreateEmergencyRequestDto {
   @IsString()
-  hospitalId!: string;
+  @IsNotEmpty()
+  callbackNumber!: string;
 
-  @ApiProperty({ example: 'trauma' })
-  @IsString()
-  requiredService!: string;
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  symptoms?: string[];
 
-  @ApiProperty({
-    example: 'Patient transported by ambulance. Clinical handover to follow.',
-  })
-  @IsString()
-  clinicalSummary!: string;
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude!: number;
 
-  @ApiProperty({ enum: Priority, example: Priority.P3 })
-  @IsEnum(Priority)
-  priority!: Priority;
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude!: number;
 
-  @ApiProperty({ example: 15, required: false })
   @IsOptional()
   @IsNumber()
-  etaMinutes?: number;
-}
-
-class AckDto {
-  @IsString()
-  receivingClinician!: string;
+  @Min(0)
+  accuracyMeters?: number;
 
   @IsOptional()
   @IsString()
-  bedId?: string;
-}
-
-class HandoverDto {
-  @IsString()
-  receivingClinician!: string;
+  address?: string;
 
   @IsOptional()
   @IsString()
-  unresolvedIssues?: string;
+  landmark?: string;
 
   @IsOptional()
   @IsString()
-  nextResponsibleTeam?: string;
+  building?: string;
+
+  @IsOptional()
+  @IsString()
+  floor?: string;
+
+  @IsOptional()
+  @IsString()
+  accessDirections?: string;
+
+  @IsOptional()
+  @IsString()
+  onBehalfOf?: string;
+
+  @IsOptional()
+  @IsString()
+  patientName?: string;
 }
 
-@Controller('hospital')
-@UseGuards(AuthGuard('jwt'), RolesGuard)
-export class HospitalController {
-  constructor(private service: HospitalService) {}
+class PriorityDto {
+  @IsIn(['P1', 'P2', 'P3'])
+  priority!: 'P1' | 'P2' | 'P3';
+}
 
-  @Get('hospitals')
-  list() {
-    return this.service.listHospitals();
+@Controller('emergency')
+export class EmergencyController {
+  constructor(
+    private readonly service: EmergencyService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // Public: requesting help is never blocked by registration
+  @Post('requests')
+  create(@Body() dto: CreateEmergencyRequestBodyDto) {
+    return this.service.createRequest(dto);
   }
 
-  @Post('beds/:id/readiness')
-  @Roles(
-    'HOSPITAL_RECEPTION' as any,
-    'CLINICIAN' as any,
-    'WARD_MANAGER' as any,
-    'DUTY_COORDINATOR' as any,
-  )
-  bed(@Param('id') id: string, @Body() dto: BedDto, @Req() req: any) {
-    return this.service.setBedReadiness(id, dto.readiness, req.user);
+  @Post('cases/:id/callback')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any)
+  callback(@Param('id') id: string, @Req() req: any) {
+    return this.service.confirmCallback(id, req.user);
   }
 
-  @Post('cases/:caseId/prealert')
-  @Roles('AMBULANCE_CREW' as any)
-  preAlert(
-    @Param('caseId') caseId: string,
-    @Body() dto: PreAlertBodyDto,
-    @Req() req: any,
-  ) {
-    return this.service.preAlert(caseId, dto, req.user);
+  @Post('cases/:id/triage')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any)
+  triage(@Param('id') id: string, @Body() dto: PriorityDto, @Req() req: any) {
+    return this.service.setPriority(id, dto.priority, req.user);
   }
 
-  @Post('prealerts/:id/acknowledge')
-  @Roles(
-    'HOSPITAL_RECEPTION' as any,
-    'CLINICIAN' as any,
-    'DUTY_COORDINATOR' as any,
-  )
-  ack(@Param('id') id: string, @Body() dto: AckDto, @Req() req: any) {
-    return this.service.acknowledgePreAlert(id, dto, req.user);
+  @Get('queue')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any, 'DUTY_COORDINATOR' as any)
+  queue() {
+    return this.service.listQueue();
   }
 
-  @Post('cases/:caseId/arrival')
-  @Roles('HOSPITAL_RECEPTION' as any, 'CLINICIAN' as any)
-  arrival(@Param('caseId') caseId: string, @Req() req: any) {
-    return this.service.recordArrival(caseId, req.user);
+  @Get('cases/:id')
+  @UseGuards(AuthGuard('jwt'))
+  async one(@Param('id') id: string, @Req() req: any) {
+    const reason = req.headers['x-break-glass-reason'] as string | undefined;
+    if (reason && reason.length >= 5) {
+      await this.audit.recordBreakGlass({
+        actorId: req.user.id,
+        entity: 'EmergencyCase',
+        entityId: id,
+        reason,
+        requestId: req.headers['x-request-id'] as string | undefined,
+      });
+    }
+    return this.service.getOne(id);
   }
 
-  @Post('cases/:caseId/handover')
-  @Roles('CLINICIAN' as any, 'DUTY_COORDINATOR' as any)
-  handover(
-    @Param('caseId') caseId: string,
-    @Body() dto: HandoverDto,
-    @Req() req: any,
-  ) {
-    return this.service.recordHandover(caseId, dto, req.user);
+  @Get('cases/:id/timeline')
+  @UseGuards(AuthGuard('jwt'))
+  timeline(@Param('id') id: string, @Req() req: any) {
+    return this.service.timeline(id, req.user);
   }
 }

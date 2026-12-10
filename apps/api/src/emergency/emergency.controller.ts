@@ -1,8 +1,5 @@
-﻿
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { CreateEmergencyRequestDto } from '@ecp/shared-types';
-import { EmergencyService } from './emergency.service';
 import {
   IsArray,
   IsIn,
@@ -13,6 +10,9 @@ import {
   Max,
   Min,
 } from 'class-validator';
+import { CreateEmergencyRequestDto } from '@ecp/shared-types';
+import { EmergencyService } from './emergency.service';
+import { AuditService } from '../audit/audit.service';
 import { Roles } from '../common/auth.decorators';
 import { RolesGuard } from '../common/roles.guard';
 
@@ -77,8 +77,12 @@ class PriorityDto {
 
 @Controller('emergency')
 export class EmergencyController {
-  constructor(private service: EmergencyService) {}
+  constructor(
+    private readonly service: EmergencyService,
+    private readonly audit: AuditService,
+  ) {}
 
+  // Public: requesting help is never blocked by registration
   @Post('requests')
   create(@Body() dto: CreateEmergencyRequestBodyDto) {
     return this.service.createRequest(dto);
@@ -107,7 +111,17 @@ export class EmergencyController {
 
   @Get('cases/:id')
   @UseGuards(AuthGuard('jwt'))
-  one(@Param('id') id: string) {
+  async one(@Param('id') id: string, @Req() req: any) {
+    const reason = req.headers['x-break-glass-reason'] as string | undefined;
+    if (reason && reason.length >= 5) {
+      await this.audit.recordBreakGlass({
+        actorId: req.user.id,
+        entity: 'EmergencyCase',
+        entityId: id,
+        reason,
+        requestId: req.headers['x-request-id'] as string | undefined,
+      });
+    }
     return this.service.getOne(id);
   }
 
