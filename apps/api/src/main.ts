@@ -9,7 +9,7 @@ async function bootstrap() {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.useGlobalInterceptors(new EnvelopeInterceptor());
-  const cfg = new DocumentBuilder().setTitle('ECP API').setVersion('1.0').addBearerAuth().build();
+  const cfg = new DocumentBuilder().setTitle('ECP API').setVersion('1.0').addBearerAuth().addSecurityRequirements('bearer').build();
   SwaggerModule.setup('/docs', app, SwaggerModule.createDocument(app, cfg));
   await app.listen(Number(process.env.PORT ?? 3001));
 }
