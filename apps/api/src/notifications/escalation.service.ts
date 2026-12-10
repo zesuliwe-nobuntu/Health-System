@@ -1,133 +1,52 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
-import {
-  IsArray,
-  IsIn,
-  IsNotEmpty,
-  IsNumber,
-  IsOptional,
-  IsString,
-  Max,
-  Min,
-} from 'class-validator';
-import { CreateEmergencyRequestDto } from '@ecp/shared-types';
-import { EmergencyService } from './emergency.service';
-import { AuditService } from '../audit/audit.service';
-import { Roles } from '../common/auth.decorators';
-import { RolesGuard } from '../common/roles.guard';
+﻿import { Injectable } from '@nestjs/common';
+import { Queue } from 'bullmq';
+import Redis from 'ioredis';
+import { URL } from 'url';
 
-class CreateEmergencyRequestBodyDto implements CreateEmergencyRequestDto {
-  @IsString()
-  @IsNotEmpty()
-  callbackNumber!: string;
+const TIMEOUT_SECONDS = Number(process.env.ACK_TIMEOUT_SECONDS ?? 120);
 
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  symptoms?: string[];
-
-  @IsNumber()
-  @Min(-90)
-  @Max(90)
-  latitude!: number;
-
-  @IsNumber()
-  @Min(-180)
-  @Max(180)
-  longitude!: number;
-
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  accuracyMeters?: number;
-
-  @IsOptional()
-  @IsString()
-  address?: string;
-
-  @IsOptional()
-  @IsString()
-  landmark?: string;
-
-  @IsOptional()
-  @IsString()
-  building?: string;
-
-  @IsOptional()
-  @IsString()
-  floor?: string;
-
-  @IsOptional()
-  @IsString()
-  accessDirections?: string;
-
-  @IsOptional()
-  @IsString()
-  onBehalfOf?: string;
-
-  @IsOptional()
-  @IsString()
-  patientName?: string;
+function buildConnection(maxRetries: number | null) {
+  const raw = process.env.REDIS_URL ?? 'redis://localhost:6379';
+  if (raw.startsWith('rediss://')) {
+    const u = new URL(raw);
+    return new Redis({
+      host: u.hostname,
+      port: Number(u.port) || 6379,
+      password: u.password || undefined,
+      tls: {},
+      maxRetriesPerRequest: maxRetries,
+    });
+  }
+  return new Redis(raw, { maxRetriesPerRequest: maxRetries });
 }
 
-class PriorityDto {
-  @IsIn(['P1', 'P2', 'P3'])
-  priority!: 'P1' | 'P2' | 'P3';
-}
+@Injectable()
+export class EscalationService {
+  private queue: Queue;
 
-@Controller('emergency')
-export class EmergencyController {
-  constructor(
-    private readonly service: EmergencyService,
-    private readonly audit: AuditService,
-  ) {}
-
-  // Public: requesting help is never blocked by registration
-  @Post('requests')
-  create(@Body() dto: CreateEmergencyRequestBodyDto) {
-    return this.service.createRequest(dto);
+  constructor() {
+    this.queue = new Queue('ack-escalation', { connection: buildConnection(null) });
   }
 
-  @Post('cases/:id/callback')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any)
-  callback(@Param('id') id: string, @Req() req: any) {
-    return this.service.confirmCallback(id, req.user);
+  async createAlert(params: {
+    caseId: string;
+    assignmentId?: string;
+    ownerId: string | null;
+    kind: 'CREW_ASSIGNMENT' | 'HOSPITAL_PREALERT';
+  }) {
+    const job = await this.queue.add(
+      'escalate',
+      { ...params },
+      {
+        delay: TIMEOUT_SECONDS * 1000,
+        jobId: `${params.kind}:${params.assignmentId ?? params.caseId}`,
+        removeOnComplete: true,
+      },
+    );
+    return job.id;
   }
 
-  @Post('cases/:id/triage')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any)
-  triage(@Param('id') id: string, @Body() dto: PriorityDto, @Req() req: any) {
-    return this.service.setPriority(id, dto.priority, req.user);
-  }
-
-  @Get('queue')
-  @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any, 'DUTY_COORDINATOR' as any)
-  queue() {
-    return this.service.listQueue();
-  }
-
-  @Get('cases/:id')
-  @UseGuards(AuthGuard('jwt'))
-  async one(@Param('id') id: string, @Req() req: any) {
-    const reason = req.headers['x-break-glass-reason'] as string | undefined;
-    if (reason && reason.length >= 5) {
-      await this.audit.recordBreakGlass({
-        actorId: req.user.id,
-        entity: 'EmergencyCase',
-        entityId: id,
-        reason,
-        requestId: req.headers['x-request-id'] as string | undefined,
-      });
-    }
-    return this.service.getOne(id);
-  }
-
-  @Get('cases/:id/timeline')
-  @UseGuards(AuthGuard('jwt'))
-  timeline(@Param('id') id: string, @Req() req: any) {
-    return this.service.timeline(id, req.user);
+  async acknowledge(assignmentId: string) {
+    await this.queue.remove(`CREW_ASSIGNMENT:${assignmentId}`).catch(() => undefined);
   }
 }
