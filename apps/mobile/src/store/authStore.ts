@@ -1,32 +1,43 @@
 
 import { create } from 'zustand';
 
-type UserRole = 'PATIENT' | 'CREW';
+type AuthUser = {
+  id: string;
+  role: string;
+  email: string;
+  fullName: string;
+  hospitalId: string | null;
+  ambulanceId: string | null;
+};
 
 type AuthState = {
   accessToken: string | null;
-  role: UserRole | null;
+  user: AuthUser | null;
+  role: string | null;
   isAuthenticated: boolean;
 
-  setAuth: (accessToken: string, role: UserRole) => void;
+  setAuth: (accessToken: string, user: AuthUser) => void;
   logout: () => void;
 };
 
 export const useAuthStore = create<AuthState>((set) => ({
   accessToken: null,
+  user: null,
   role: null,
   isAuthenticated: false,
 
-  setAuth: (accessToken, role) =>
+  setAuth: (accessToken, user) =>
     set({
       accessToken,
-      role,
+      user,
+      role: user.role,
       isAuthenticated: true,
     }),
 
   logout: () =>
     set({
       accessToken: null,
+      user: null,
       role: null,
       isAuthenticated: false,
     }),
