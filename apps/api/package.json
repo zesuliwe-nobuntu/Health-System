@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "@ecp/api",
   "version": "0.1.0",
   "scripts": {
@@ -32,7 +32,11 @@
     "moduleFileExtensions": ["js", "json", "ts"],
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
-    "transform": { "^.+\\.(t|j)s$": "ts-jest" },
-    "testEnvironment": "node"
+    "transform": { "^.+\\.ts$": "ts-jest" },
+    "testEnvironment": "node",
+    "moduleNameMapper": {
+      "^@ecp/shared-types$": "<rootDir>/../../../packages/shared-types/dist/index.js"
+    },
+    "roots": ["<rootDir>", "<rootDir>/../../../packages/shared-types"]
   }
 }

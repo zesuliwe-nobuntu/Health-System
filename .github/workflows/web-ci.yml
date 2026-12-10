@@ -1,0 +1,38 @@
+name: Web dashboard checks
+
+on:
+  push:
+    branches: [main, mathabatha-frontend]
+  pull_request:
+    branches: [main]
+
+jobs:
+  web-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared type definitions
+        run: npm run build -w packages/shared-types
+
+      - name: Lint web app
+        run: npm run lint:web
+
+      - name: Type-check web app
+        run: npm run typecheck:web
+
+      - name: Run API tests
+        run: npm test
+
+      - name: Build web app
+        run: npm run build -w apps/web

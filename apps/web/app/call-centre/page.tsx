@@ -1,11 +1,14 @@
 ﻿'use client';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, getSocket } from '../../lib/api';
+import { useAppStore } from '../../store/useAppStore';
 export default function CallCentre() {
   const qc = useQueryClient();
   const user = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('ecp_user') ?? '{}') : {};
-  const [selected, setSelected] = useState<string | null>(null);
+  // Zustand keeps the selected case available to other dashboard components.
+  const selected = useAppStore((state) => state.selectedCaseId);
+  const selectCase = useAppStore((state) => state.selectCase);
   const queue = useQuery({ queryKey: ['queue'], queryFn: () => api<any[]>('/emergency/queue'), refetchInterval: 5000 });
   const detail = useQuery({ queryKey: ['case', selected], queryFn: () => api<any>('/emergency/cases/' + selected), enabled: !!selected });
   const ambulances = useQuery({ queryKey: ['ambulances'], queryFn: () => api<any[]>('/dispatch/ambulances/available'), enabled: !!selected });
@@ -22,7 +25,7 @@ export default function CallCentre() {
   return <main className="p-6 grid grid-cols-3 gap-4">
     <section className="card col-span-1">
       <h2 className="font-bold mb-3">Live queue</h2>
-      {queue.data?.map((c) => <button key={c.id} onClick={() => setSelected(c.id)} className={'block w-full text-left p-2 rounded mb-2 ' + (selected === c.id ? 'bg-blue-700' : 'bg-slate-800') + (!c.owner ? ' ring-2 ring-red-500' : '')}>
+      {queue.data?.map((c) => <button key={c.id} onClick={() => selectCase(c.id)} className={'block w-full text-left p-2 rounded mb-2 ' + (selected === c.id ? 'bg-blue-700' : 'bg-slate-800') + (!c.owner ? ' ring-2 ring-red-500' : '')}>
         <div className="flex justify-between"><span className="font-mono">{c.caseNumber}</span><span>{c.priority ?? '-'}</span></div>
         <div className="text-xs text-slate-400">{c.status} - owner: {c.owner?.fullName ?? 'UNOWNED'}</div>
       </button>)}
