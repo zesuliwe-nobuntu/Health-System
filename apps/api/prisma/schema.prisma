@@ -1,13 +1,79 @@
-﻿generator client { provider = "prisma-client-js" }
-datasource db { provider = "postgresql"; url = env("DATABASE_URL") }
+generator client {
+  provider = "prisma-client-js"
+}
 
-enum Role { PATIENT CALL_HANDLER CLINICAL_SUPERVISOR AMBULANCE_CREW HOSPITAL_RECEPTION CLINICIAN DUTY_COORDINATOR WARD_MANAGER SYSTEM_ADMIN }
-enum CaseStatus { RECEIVED CALLBACK_CONFIRMED TRIAGED ASSIGNED ACCEPTED DEPARTED AT_SCENE ASSESSED TRANSPORTING AT_HOSPITAL HANDOVER_ACCEPTED CLOSED }
-enum Priority { P1 P2 P3 }
-enum AmbulanceStatus { AVAILABLE ASSIGNED TRAVELLING AT_SCENE TRANSPORTING AT_HOSPITAL CLEANING OFF_DUTY }
-enum AssignmentStatus { PENDING ACCEPTED DECLINED TIMED_OUT CANCELLED }
-enum BedReadiness { REQUESTED ALLOCATED PREPARING READY UNAVAILABLE }
-enum AlertStatus { PENDING DELIVERED ACKNOWLEDGED ESCALATED FAILED }
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PATIENT
+  CALL_HANDLER
+  CLINICAL_SUPERVISOR
+  AMBULANCE_CREW
+  HOSPITAL_RECEPTION
+  CLINICIAN
+  DUTY_COORDINATOR
+  WARD_MANAGER
+  SYSTEM_ADMIN
+}
+
+enum CaseStatus {
+  RECEIVED
+  CALLBACK_CONFIRMED
+  TRIAGED
+  ASSIGNED
+  ACCEPTED
+  DEPARTED
+  AT_SCENE
+  ASSESSED
+  TRANSPORTING
+  AT_HOSPITAL
+  HANDOVER_ACCEPTED
+  CLOSED
+}
+
+enum Priority {
+  P1
+  P2
+  P3
+}
+
+enum AmbulanceStatus {
+  AVAILABLE
+  ASSIGNED
+  TRAVELLING
+  AT_SCENE
+  TRANSPORTING
+  AT_HOSPITAL
+  CLEANING
+  OFF_DUTY
+}
+
+enum AssignmentStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  TIMED_OUT
+  CANCELLED
+}
+
+enum BedReadiness {
+  REQUESTED
+  ALLOCATED
+  PREPARING
+  READY
+  UNAVAILABLE
+}
+
+enum AlertStatus {
+  PENDING
+  DELIVERED
+  ACKNOWLEDGED
+  ESCALATED
+  FAILED
+}
 
 model User {
   id           String   @id @default(cuid())
@@ -17,6 +83,8 @@ model User {
   phone        String?
   role         Role
   active       Boolean  @default(true)
+  mfaEnabled   Boolean  @default(false)
+  mfaSecret    String?
   hospitalId   String?
   ambulanceId  String?
   createdAt    DateTime @default(now())
@@ -24,8 +92,10 @@ model User {
   hospital     Hospital? @relation(fields: [hospitalId], references: [id])
   ambulance    Ambulance? @relation(fields: [ambulanceId], references: [id])
   auditLogs    AuditLog[]
+  mfaRecoveryCodes MfaRecoveryCode[]
+ ownedCases   EmergencyCase[] @relation("caseOwner")
 }
-
+ 
 model Patient {
   id        String   @id @default(cuid())
   temporary Boolean  @default(false)
@@ -186,9 +256,24 @@ model AuditLog {
   after      Json?
   reason     String?
   requestId  String?
+  reviewStatus String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  reviewNote   String?
   eventTime  DateTime @default(now())
   uploadTime DateTime @default(now())
   @@index([entity, entityId])
+  @@index([action, reviewStatus])
+}
+
+model MfaRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  @@index([userId])
 }
 
 model CaseCounter {

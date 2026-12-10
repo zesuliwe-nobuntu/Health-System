@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "@ecp/mobile",
   "scripts": { "start": "expo start" },
   "dependencies": {

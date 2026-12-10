@@ -1,4 +1,4 @@
-﻿import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AmbulanceStatus, AssignmentStatus, CaseStatus } from '@ecp/shared-types';
@@ -45,7 +45,7 @@ export class DispatchService {
         this.prisma.dispatchAssignment.update({ where: { id: assignmentId }, data: { status: AssignmentStatus.ACCEPTED, respondedAt: new Date(), respondedBy: actor.id } }),
         this.prisma.emergencyCase.update({ where: { id: caseId }, data: { status: CaseStatus.ACCEPTED, events: { create: { type: 'DISPATCH_ACCEPTED', authorId: actor.id, eventTime: new Date() } } } }),
       ]);
-      await this.escalation.acknowledge(assignmentId, actor.id);
+           await this.escalation.acknowledge(assignmentId);
     } else {
       await this.prisma.$transaction([
         this.prisma.dispatchAssignment.update({ where: { id: assignmentId }, data: { status: AssignmentStatus.DECLINED, respondedAt: new Date(), respondedBy: actor.id, reason } }),
@@ -66,3 +66,4 @@ export class DispatchService {
     return amb;
   }
 }
+
