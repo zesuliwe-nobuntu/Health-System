@@ -83,6 +83,8 @@ model User {
   phone        String?
   role         Role
   active       Boolean  @default(true)
+  mfaEnabled   Boolean  @default(false)
+  mfaSecret    String?
   hospitalId   String?
   ambulanceId  String?
   createdAt    DateTime @default(now())
@@ -90,6 +92,7 @@ model User {
   hospital     Hospital? @relation(fields: [hospitalId], references: [id])
   ambulance    Ambulance? @relation(fields: [ambulanceId], references: [id])
   auditLogs    AuditLog[]
+  mfaRecoveryCodes MfaRecoveryCode[]
  ownedCases   EmergencyCase[] @relation("caseOwner")
 }
  
@@ -261,6 +264,16 @@ model AuditLog {
   uploadTime DateTime @default(now())
   @@index([entity, entityId])
   @@index([action, reviewStatus])
+}
+
+model MfaRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  @@index([userId])
 }
 
 model CaseCounter {
