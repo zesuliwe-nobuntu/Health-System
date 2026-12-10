@@ -110,7 +110,7 @@ export default function Login() {
             {step === 'credentials' ? (
               <div className="mt-7 space-y-5">
                 <div>
-                  <label htmlFor="email" className="mb-1.5 block text-sm font-semibold text-care-navy">Email or username</label>
+                  <label htmlFor="email" className="mb-1.5 block text-sm font-semibold text-care-navy">Email</label>
                   <input id="email" name="email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@organisation.com" className="h-11 w-full rounded-md border border-care-border bg-white px-3.5 text-base text-care-ink placeholder:text-care-muted focus:border-care-blue focus:outline-none focus:ring-2 focus:ring-care-blue/15" />
                 </div>
                 <div>
