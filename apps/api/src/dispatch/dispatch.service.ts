@@ -1,4 +1,4 @@
-
+﻿
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -283,7 +283,6 @@ export class DispatchService {
     const caseStatusMap: Partial<Record<AmbulanceStatus, CaseStatus>> = {
       [AmbulanceStatus.TRAVELLING]: CaseStatus.DEPARTED,
       [AmbulanceStatus.AT_SCENE]: CaseStatus.AT_SCENE,
-      [AmbulanceStatus.ASSESSING]: CaseStatus.ASSESSED,
       [AmbulanceStatus.TRANSPORTING]: CaseStatus.TRANSPORTING,
       [AmbulanceStatus.AT_HOSPITAL]: CaseStatus.AT_HOSPITAL,
     };
