@@ -16,10 +16,6 @@ import { IdempotencyMiddleware } from './common/idempotency.middleware';
 import { HealthController } from './health.controller';
 
 @Module({
-<<<<<<< HEAD
-   imports: [PrismaModule, RedisModule, RealtimeModule, AuditModule, NotificationsModule,
-    AuthModule, UsersModule, EmergencyModule, DispatchModule, LocationModule, HospitalModule, BedModule, CommonModule],
-=======
   imports: [
     CommonModule,
     PrismaModule,
@@ -35,7 +31,6 @@ import { HealthController } from './health.controller';
     HospitalModule,
     BedModule,
   ],
->>>>>>> origin/Backend_requestAPI'S
   controllers: [HealthController],
 })
 export class AppModule {
