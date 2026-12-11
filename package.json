@@ -1,7 +1,10 @@
 {
   "name": "emergency-care-platform",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "postinstall": "npm run build -w packages/shared-types",
     "dev:api": "npm run start:dev -w apps/api",
