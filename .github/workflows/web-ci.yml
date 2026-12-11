@@ -4,11 +4,21 @@ on:
   push:
     branches: [main, mathabatha-frontend]
   pull_request:
-    branches: [main]
+    branches: [main, mathabatha-frontend]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   web-checks:
     runs-on: ubuntu-latest
+    env:
+      # Prisma client generation reads this schema value but does not connect to a database.
+      DATABASE_URL: postgresql://ecp:ecp@localhost:5432/ecp?schema=public
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -25,13 +35,16 @@ jobs:
       - name: Build shared type definitions
         run: npm run build -w packages/shared-types
 
+      - name: Generate Prisma client
+        run: npm run prisma:generate -w apps/api
+
       - name: Lint web app
         run: npm run lint:web
 
       - name: Type-check web app
         run: npm run typecheck:web
 
-      - name: Run API tests
+      - name: Run API unit tests
         run: npm test
 
       - name: Build web app

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ApiError, api } from '../../lib/api';
 import { canAccessStaffPortal, getStaffHomePath } from '../../lib/permissions';
 import { saveSession, type AuthSession } from '../../lib/session';
+import { developmentDemoAccounts, getDevelopmentDemoSession } from '../../lib/mocks/staff-login';
 
 type LoginResponse = AuthSession | { mfaRequired: true; challengeToken: string };
 
@@ -40,6 +41,13 @@ export default function Login() {
     setError('');
     setSubmitting(true);
     try {
+      // In local development, let the demo accounts exercise the login and role-based navigation without an API.
+      const demoSession = getDevelopmentDemoSession(email, password);
+      if (demoSession) {
+        finishSignIn(demoSession);
+        return;
+      }
+
       const result = await api<LoginResponse>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
@@ -135,6 +143,21 @@ export default function Login() {
               {submitting ? 'Please wait…' : step === 'credentials' ? 'Sign in' : 'Verify and continue'}
             </button>
           </form>
+
+          {process.env.NODE_ENV === 'development' && step === 'credentials' && (
+            <aside className="mt-4 rounded-xl border border-care-aqua/40 bg-care-surface p-4 text-xs leading-5 text-care-ink" aria-label="Development demo accounts">
+              <p className="font-bold text-care-navy">Local demo accounts</p>
+              <p className="mt-1 text-care-muted">For practicing the sign-in flow only. These are not real accounts and do not connect to the database.</p>
+              <ul className="mt-3 space-y-2">
+                {developmentDemoAccounts.map((account) => (
+                  <li key={account.email}>
+                    <span className="font-semibold">{account.fullName.replace('Demo ', '')}:</span>{' '}
+                    <code>{account.email}</code> / <code>{account.password}</code>
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          )}
 
           {step === 'credentials' && <>
             <button type="button" onClick={() => setShowHelp((visible) => !visible)} aria-expanded={showHelp} className="mt-5 block w-full text-center text-sm font-semibold text-care-muted hover:text-care-navy">Need help signing in?</button>

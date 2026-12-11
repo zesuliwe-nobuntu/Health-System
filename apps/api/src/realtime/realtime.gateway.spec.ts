@@ -7,7 +7,7 @@ describe('RealtimeGateway authentication', () => {
   const jwt = { verifyAsync: jest.fn() } as unknown as JwtService;
   const gateway = new RealtimeGateway(jwt);
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => jest.resetAllMocks());
 
   it('rejects clients that do not provide an access token', async () => {
     const client = {
@@ -21,6 +21,20 @@ describe('RealtimeGateway authentication', () => {
     expect(client.disconnect).toHaveBeenCalledWith(true);
     expect(client.join).not.toHaveBeenCalled();
     expect(jwt.verifyAsync).not.toHaveBeenCalled();
+  });
+
+  it('disconnects clients with an invalid token without joining any rooms', async () => {
+    jest.mocked(jwt.verifyAsync).mockRejectedValue(new Error('Invalid token'));
+    const client = {
+      handshake: { auth: { accessToken: 'invalid-token' } },
+      disconnect: jest.fn(),
+      join: jest.fn(),
+    } as unknown as Socket;
+
+    await gateway.handleConnection(client);
+
+    expect(client.disconnect).toHaveBeenCalledWith(true);
+    expect(client.join).not.toHaveBeenCalled();
   });
 
   it('uses verified token claims instead of client supplied roles and facility IDs', async () => {

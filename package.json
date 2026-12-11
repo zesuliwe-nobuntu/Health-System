@@ -9,6 +9,7 @@
     "dev:mobile": "npm run start -w apps/mobile",
     "lint:web": "npm run lint -w apps/web",
     "typecheck:web": "npm run typecheck -w apps/web",
+    "pretest": "npm run build -w packages/shared-types",
     "build": "npm run build -w packages/shared-types && npm run build -w apps/api",
     "test": "npm run test -w apps/api",
     "db:migrate": "npm run prisma:migrate -w apps/api",
