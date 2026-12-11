@@ -1,5 +1,4 @@
-﻿
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+﻿import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EncryptionService } from '../common/encryption.service';
@@ -180,8 +179,6 @@ export class EmergencyService {
     return events.map((e) => {
       let payload = e.payload;
 
-      // Hospital reception may see operational events,
-      // but must not see clinical information.
       if (actor.role === 'HOSPITAL_RECEPTION' && payload) {
         const removeClinicalFields = (value: any): any => {
           if (Array.isArray(value)) {
@@ -226,6 +223,51 @@ export class EmergencyService {
         assignedAmbulance: true,
       },
     });
+  }
+
+  async claimCase(caseId: string, actor: { id: string; role: string }) {
+    if (actor.role !== 'CALL_HANDLER' && actor.role !== 'CLINICAL_SUPERVISOR') {
+      throw new BadRequestException({
+        code: 'NOT_AUTHORISED',
+        message: 'Only call handlers can claim cases',
+      });
+    }
+
+    const c = await this.prisma.emergencyCase.findUnique({ where: { id: caseId } });
+
+    if (!c) {
+      throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
+    }
+
+    if (c.ownerId && c.ownerId !== actor.id && actor.role !== 'CLINICAL_SUPERVISOR') {
+      throw new BadRequestException({
+        code: 'ALREADY_OWNED',
+        message: 'Case is already owned by another operator',
+      });
+    }
+
+    const updated = await this.prisma.emergencyCase.update({
+      where: { id: caseId },
+      data: {
+        owner: { connect: { id: actor.id } },
+        events: {
+          create: {
+            type: 'CASE_CLAIMED',
+            authorId: actor.id,
+            eventTime: new Date(),
+          },
+        },
+      },
+    });
+
+    await this.audit.record({
+      actorId: actor.id,
+      action: 'CASE_CLAIM',
+      entity: 'EmergencyCase',
+      entityId: caseId,
+    });
+
+    return updated;
   }
 
   async getOne(id: string) {
