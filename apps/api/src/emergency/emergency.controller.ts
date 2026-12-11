@@ -1,11 +1,74 @@
-﻿import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { IsIn } from 'class-validator';
+import {
+  IsArray,
+  IsIn,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 import { CreateEmergencyRequestDto } from '@ecp/shared-types';
 import { EmergencyService } from './emergency.service';
 import { AuditService } from '../audit/audit.service';
 import { Roles } from '../common/auth.decorators';
 import { RolesGuard } from '../common/roles.guard';
+
+class CreateEmergencyRequestBodyDto implements CreateEmergencyRequestDto {
+  @IsString()
+  @IsNotEmpty()
+  callbackNumber!: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  symptoms?: string[];
+
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude!: number;
+
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude!: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  accuracyMeters?: number;
+
+  @IsOptional()
+  @IsString()
+  address?: string;
+
+  @IsOptional()
+  @IsString()
+  landmark?: string;
+
+  @IsOptional()
+  @IsString()
+  building?: string;
+
+  @IsOptional()
+  @IsString()
+  floor?: string;
+
+  @IsOptional()
+  @IsString()
+  accessDirections?: string;
+
+  @IsOptional()
+  @IsString()
+  onBehalfOf?: string;
+
+  @IsOptional()
+  @IsString()
+  patientName?: string;
+}
 
 class PriorityDto {
   @IsIn(['P1', 'P2', 'P3'])
@@ -21,7 +84,7 @@ export class EmergencyController {
 
   // Public: requesting help is never blocked by registration
   @Post('requests')
-  create(@Body() dto: CreateEmergencyRequestDto) {
+  create(@Body() dto: CreateEmergencyRequestBodyDto) {
     return this.service.createRequest(dto);
   }
 
@@ -64,7 +127,7 @@ export class EmergencyController {
 
   @Get('cases/:id/timeline')
   @UseGuards(AuthGuard('jwt'))
-  timeline(@Param('id') id: string) {
-    return this.service.timeline(id);
+  timeline(@Param('id') id: string, @Req() req: any) {
+    return this.service.timeline(id, req.user);
   }
 }
