@@ -1,5 +1,9 @@
 
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import {
@@ -11,6 +15,12 @@ import {
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { EscalationService } from '../notifications/escalation.service';
 
+interface AmbulanceReadiness {
+  cleaningCompleted?: boolean;
+  restockingCompleted?: boolean;
+  readinessConfirmed?: boolean;
+}
+
 @Injectable()
 export class DispatchService {
   constructor(
@@ -20,9 +30,15 @@ export class DispatchService {
     private escalation: EscalationService,
   ) {}
 
+  // Only fully ready ambulances appear in the available list.
   available() {
     return this.prisma.ambulance.findMany({
-      where: { status: AmbulanceStatus.AVAILABLE },
+      where: {
+        status: AmbulanceStatus.AVAILABLE,
+        cleaningCompleted: true,
+        restockingCompleted: true,
+        readinessConfirmed: true,
+      },
       include: {
         crew: {
           select: { id: true, fullName: true },
@@ -55,10 +71,15 @@ export class DispatchService {
       });
     }
 
-    if (amb.status !== AmbulanceStatus.AVAILABLE) {
+    if (
+      amb.status !== AmbulanceStatus.AVAILABLE ||
+      !amb.cleaningCompleted ||
+      !amb.restockingCompleted ||
+      !amb.readinessConfirmed
+    ) {
       throw new BadRequestException({
-        code: 'NOT_AVAILABLE',
-        message: 'Ambulance is not available',
+        code: 'NOT_READY',
+        message: 'Ambulance is not available or has not passed all readiness checks',
       });
     }
 
@@ -193,22 +214,28 @@ export class DispatchService {
 
       await this.escalation.acknowledge(assignmentId);
     } else {
+      const now = new Date();
+
       await this.prisma.$transaction([
         this.prisma.dispatchAssignment.update({
           where: { id: assignmentId },
           data: {
             status: AssignmentStatus.DECLINED,
-            respondedAt: new Date(),
+            respondedAt: now,
             respondedBy: actor.id,
             reason,
           },
         }),
 
+        // A declined ambulance must undergo readiness checks again.
         this.prisma.ambulance.update({
           where: { id: a.ambulanceId },
           data: {
-            status: AmbulanceStatus.AVAILABLE,
-            statusUpdatedAt: new Date(),
+            status: AmbulanceStatus.CLEANING,
+            cleaningCompleted: false,
+            restockingCompleted: false,
+            readinessConfirmed: false,
+            statusUpdatedAt: now,
             statusUpdatedBy: actor.id,
           },
         }),
@@ -222,7 +249,7 @@ export class DispatchService {
               create: {
                 type: 'DISPATCH_DECLINED',
                 authorId: actor.id,
-                eventTime: new Date(),
+                eventTime: now,
                 payload: { reason },
               },
             },
@@ -258,6 +285,7 @@ export class DispatchService {
     status: AmbulanceStatus,
     actor: { id: string; role: string; ambulanceId?: string },
     delayReason?: string,
+    readiness: AmbulanceReadiness = {},
   ) {
     const amb = await this.prisma.ambulance.findUnique({
       where: { id: ambulanceId },
@@ -290,15 +318,21 @@ export class DispatchService {
 
     const targetCaseStatus = caseStatusMap[status];
 
-    const activeCase = targetCaseStatus
-      ? await this.prisma.emergencyCase.findFirst({
-          where: {
-            assignedAmbulanceId: ambulanceId,
-            status: { not: CaseStatus.CLOSED },
-          },
-          orderBy: { createdAt: 'desc' },
-        })
-      : null;
+    const activeCase = await this.prisma.emergencyCase.findFirst({
+      where: {
+        assignedAmbulanceId: ambulanceId,
+        status: { not: CaseStatus.CLOSED },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    // An ambulance cannot become available while a case remains assigned.
+    if (status === AmbulanceStatus.AVAILABLE && activeCase) {
+      throw new BadRequestException({
+        code: 'ACTIVE_CASE_ASSIGNED',
+        message: 'Ambulance cannot become available while an active case is assigned',
+      });
+    }
 
     if (targetCaseStatus && !activeCase) {
       throw new BadRequestException({
@@ -322,6 +356,37 @@ export class DispatchService {
       }
     }
 
+    // Preserve existing readiness values when fields are not supplied.
+    const cleaningCompleted =
+      readiness.cleaningCompleted ?? amb.cleaningCompleted;
+
+    const restockingCompleted =
+      readiness.restockingCompleted ?? amb.restockingCompleted;
+
+    // If cleaning or restocking changes, readiness must be confirmed again.
+    const readinessWorkChanged =
+      (readiness.cleaningCompleted !== undefined &&
+        readiness.cleaningCompleted !== amb.cleaningCompleted) ||
+      (readiness.restockingCompleted !== undefined &&
+        readiness.restockingCompleted !== amb.restockingCompleted);
+
+    const readinessConfirmed = readinessWorkChanged
+      ? false
+      : readiness.readinessConfirmed ?? amb.readinessConfirmed;
+
+    if (status === AmbulanceStatus.AVAILABLE) {
+      if (
+        !cleaningCompleted ||
+        !restockingCompleted ||
+        !readinessConfirmed
+      ) {
+        throw new BadRequestException({
+          code: 'AMBULANCE_NOT_READY',
+          message: 'Cleaning, restocking and readiness confirmation are all required before becoming available',
+        });
+      }
+    }
+
     const now = new Date();
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -329,6 +394,9 @@ export class DispatchService {
         where: { id: ambulanceId },
         data: {
           status,
+          cleaningCompleted,
+          restockingCompleted,
+          readinessConfirmed,
           statusUpdatedAt: now,
           statusUpdatedBy: actor.id,
         },
@@ -372,6 +440,9 @@ export class DispatchService {
       entityId: ambulanceId,
       after: {
         status,
+        cleaningCompleted,
+        restockingCompleted,
+        readinessConfirmed,
         delayReason,
         caseId: activeCase?.id,
         caseStatus: targetCaseStatus,
@@ -381,6 +452,9 @@ export class DispatchService {
     this.realtime.emitToRoom('dispatch', 'ambulance.updated', {
       id: ambulanceId,
       status,
+      cleaningCompleted,
+      restockingCompleted,
+      readinessConfirmed,
       statusUpdatedAt: result.updatedAmbulance.statusUpdatedAt,
     });
 
