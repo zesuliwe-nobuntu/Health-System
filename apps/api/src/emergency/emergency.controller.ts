@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+﻿import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import {
   IsArray,
@@ -10,7 +10,7 @@ import {
   Max,
   Min,
 } from 'class-validator';
-import { CreateEmergencyRequestDto } from '@ecp/shared-types';
+import { CaseStatus, CreateEmergencyRequestDto } from '@ecp/shared-types';
 import { EmergencyService } from './emergency.service';
 import { AuditService } from '../audit/audit.service';
 import { Roles } from '../common/auth.decorators';
@@ -82,7 +82,6 @@ export class EmergencyController {
     private readonly audit: AuditService,
   ) {}
 
-  // Public: requesting help is never blocked by registration
   @Post('requests')
   create(@Body() dto: CreateEmergencyRequestBodyDto) {
     return this.service.createRequest(dto);
@@ -102,11 +101,30 @@ export class EmergencyController {
     return this.service.setPriority(id, dto.priority, req.user);
   }
 
+  @Post('cases/:id/close')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any, 'DUTY_COORDINATOR' as any)
+  close(@Param('id') id: string, @Req() req: any) {
+    return this.service.transition(
+      id,
+      CaseStatus.CLOSED,
+      req.user,
+      'CASE_CLOSED',
+    );
+  }
+
   @Get('queue')
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any, 'DUTY_COORDINATOR' as any)
   queue() {
     return this.service.listQueue();
+  }
+
+  @Post(':id/claim')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any)
+  claim(@Param('id') id: string, @Req() req: any) {
+    return this.service.claimCase(id, req.user);
   }
 
   @Get('cases/:id')
