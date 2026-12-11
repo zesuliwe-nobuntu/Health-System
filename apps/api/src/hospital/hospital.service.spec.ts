@@ -34,10 +34,25 @@ describe('HospitalService (BE-HOSP-01)', () => {
         update: jest.fn(),
         delete: jest.fn(),
       },
+      preAlert: {
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
+      emergencyCase: {
+        findUnique: jest.fn(),
+        update: jest.fn(),
+      },
+      caseEvent: {
+        create: jest.fn(),
+      },
+      user: {
+        findFirst: jest.fn(),
+      },
     };
     audit = { record: jest.fn().mockResolvedValue(undefined) };
     realtime = { emitToRoom: jest.fn(), emitToCase: jest.fn() };
-    escalation = { createAlert: jest.fn() };
+    escalation = { createAlert: jest.fn(), acknowledgePreAlert: jest.fn() };
     service = new HospitalService(prisma, audit, realtime, escalation);
   });
 
@@ -118,5 +133,86 @@ describe('HospitalService (BE-HOSP-01)', () => {
     const res = await service.listStaleBeds('h1');
     expect(res).toHaveLength(1);
     expect(res[0].isStale).toBe(true);
+  });
+
+  // ── Readiness transition state machine ───────────────────────────────────
+  it('allows valid readiness transitions', () => {
+    expect(service.isValidReadinessTransition(BedReadiness.UNAVAILABLE, BedReadiness.REQUESTED)).toBe(true);
+    expect(service.isValidReadinessTransition(BedReadiness.REQUESTED,   BedReadiness.ALLOCATED)).toBe(true);
+    expect(service.isValidReadinessTransition(BedReadiness.ALLOCATED,   BedReadiness.PREPARING)).toBe(true);
+    expect(service.isValidReadinessTransition(BedReadiness.PREPARING,   BedReadiness.READY)).toBe(true);
+    expect(service.isValidReadinessTransition(BedReadiness.READY,       BedReadiness.UNAVAILABLE)).toBe(true);
+  });
+
+  it('rejects invalid readiness transitions', () => {
+    expect(service.isValidReadinessTransition(BedReadiness.UNAVAILABLE, BedReadiness.READY)).toBe(false);
+    expect(service.isValidReadinessTransition(BedReadiness.REQUESTED,   BedReadiness.READY)).toBe(false);
+    expect(service.isValidReadinessTransition(BedReadiness.PREPARING,   BedReadiness.ALLOCATED)).toBe(false);
+  });
+
+  it('rejects an out-of-sequence readiness change via setBedReadiness', async () => {
+    prisma.bed.findUnique.mockResolvedValue({ id: 'b1', staffed: false, readiness: BedReadiness.UNAVAILABLE });
+    // UNAVAILABLE → PREPARING is not an allowed step
+    await expect(service.setBedReadiness('b1', BedReadiness.PREPARING, actor)).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects an out-of-sequence readiness change via updateBed', async () => {
+    prisma.bed.findUnique.mockResolvedValue({ id: 'b1', staffed: true, readiness: BedReadiness.UNAVAILABLE });
+    // UNAVAILABLE → READY skips the intermediate states
+    await expect(service.updateBed('b1', { readiness: BedReadiness.READY }, actor)).rejects.toThrow(BadRequestException);
+  });
+
+  it('allows UNAVAILABLE → REQUESTED transition', async () => {
+    prisma.bed.findUnique.mockResolvedValue({ id: 'b1', staffed: false, readiness: BedReadiness.UNAVAILABLE, label: 'Bay 1', responsiblePerson: null });
+    prisma.bed.update.mockResolvedValue({ id: 'b1', staffed: false, readiness: BedReadiness.REQUESTED, lastConfirmedAt: new Date(), label: 'Bay 1', responsiblePerson: 'user-1' });
+    const res = await service.setBedReadiness('b1', BedReadiness.REQUESTED, actor);
+    expect(res.readiness).toBe(BedReadiness.REQUESTED);
+  });
+  it('records arrival when status is TRANSPORTING', async () => {
+    prisma.emergencyCase.findUnique.mockResolvedValue({ id: 'c1', status: 'TRANSPORTING' });
+    prisma.emergencyCase.update.mockResolvedValue({ id: 'c1', status: 'AT_HOSPITAL' });
+    const res = await service.recordArrival('c1', actor);
+    expect(res.status).toBe('AT_HOSPITAL');
+    expect(realtime.emitToCase).toHaveBeenCalledWith('c1', 'case.updated', res);
+  });
+
+  it('rejects arrival when status is already AT_HOSPITAL', async () => {
+    prisma.emergencyCase.findUnique.mockResolvedValue({ id: 'c1', status: 'AT_HOSPITAL' });
+    await expect(service.recordArrival('c1', actor)).rejects.toThrow(BadRequestException);
+  });
+
+  it('rejects arrival when status is not TRANSPORTING', async () => {
+    prisma.emergencyCase.findUnique.mockResolvedValue({ id: 'c1', status: 'ASSESSED' });
+    await expect(service.recordArrival('c1', actor)).rejects.toThrow(BadRequestException);
+  });
+
+  // ── Issue 4: acknowledge cancels the escalation timer ────────────────────
+  it('cancels the pre-alert escalation timer on acknowledgement', async () => {
+    prisma.preAlert.findUnique.mockResolvedValue({ id: 'pa1', caseId: 'c1' });
+    prisma.preAlert.update.mockResolvedValue({ id: 'pa1', caseId: 'c1', status: 'ACKNOWLEDGED' });
+    prisma.caseEvent.create.mockResolvedValue({});
+    await service.acknowledgePreAlert('pa1', { receivingClinician: 'Dr Smith' }, actor);
+    expect(escalation.acknowledgePreAlert).toHaveBeenCalledWith('c1');
+  });
+
+  // ── Issue 3: pre-alert uses duty coordinator as escalation owner ──────────
+  it('sends pre-alert escalation with the hospital duty coordinator as owner', async () => {
+    prisma.user.findFirst = jest.fn().mockResolvedValue({ id: 'dc-1' });
+    prisma.preAlert.create.mockResolvedValue({ id: 'pa1', caseId: 'c1', hospitalId: 'h1' });
+    prisma.emergencyCase.update.mockResolvedValue({});
+    await service.preAlert('c1', { hospitalId: 'h1', requiredService: 'TRAUMA', clinicalSummary: 'head injury', priority: 'P1' as any }, actor);
+    expect(escalation.createAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: 'dc-1', kind: 'HOSPITAL_PREALERT' }),
+    );
+  });
+
+  it('sends pre-alert escalation with null owner when no duty coordinator found', async () => {
+    prisma.user.findFirst = jest.fn().mockResolvedValue(null);
+    prisma.preAlert.create.mockResolvedValue({ id: 'pa1', caseId: 'c1', hospitalId: 'h1' });
+    prisma.emergencyCase.update.mockResolvedValue({});
+    await service.preAlert('c1', { hospitalId: 'h1', requiredService: 'TRAUMA', clinicalSummary: 'head injury', priority: 'P1' as any }, actor);
+    expect(escalation.createAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: null, kind: 'HOSPITAL_PREALERT' }),
+    );
   });
 });
