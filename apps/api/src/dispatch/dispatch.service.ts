@@ -328,7 +328,7 @@ export class DispatchService {
       const updatedAmbulance = await tx.ambulance.update({
         where: { id: ambulanceId },
         data: {
-          status,
+          status: status as any,
           statusUpdatedAt: now,
           statusUpdatedBy: actor.id,
         },
