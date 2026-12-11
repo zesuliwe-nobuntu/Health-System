@@ -13,6 +13,15 @@ import {
   UpdateWardDto,
 } from './dto/hospital.dto';
 
+// Allowed readiness transitions (proposal §bed-readiness-states)
+const READINESS_TRANSITIONS: Record<BedReadiness, BedReadiness[]> = {
+  [BedReadiness.UNAVAILABLE]: [BedReadiness.REQUESTED],
+  [BedReadiness.REQUESTED]:   [BedReadiness.ALLOCATED, BedReadiness.UNAVAILABLE],
+  [BedReadiness.ALLOCATED]:   [BedReadiness.PREPARING, BedReadiness.UNAVAILABLE],
+  [BedReadiness.PREPARING]:   [BedReadiness.READY,     BedReadiness.UNAVAILABLE],
+  [BedReadiness.READY]:       [BedReadiness.UNAVAILABLE],
+};
+
 @Injectable()
 export class HospitalService {
   private readonly staleThresholdMinutes = Number(process.env.BED_STALE_MINUTES ?? 60);
@@ -23,6 +32,10 @@ export class HospitalService {
     if (!lastConfirmedAt) return true;
     const ageMs = now.getTime() - new Date(lastConfirmedAt).getTime();
     return ageMs > this.staleThresholdMinutes * 60 * 1000;
+  }
+
+  isValidReadinessTransition(from: BedReadiness, to: BedReadiness): boolean {
+    return READINESS_TRANSITIONS[from]?.includes(to) ?? false;
   }
 
   private withStaleFlag<T extends { lastConfirmedAt?: Date | null }>(bed: T) {
@@ -218,6 +231,14 @@ export class HospitalService {
         message: 'A space cannot be marked ready without assigned staff',
       });
     }
+    if (dto.readiness !== undefined && dto.readiness !== existing.readiness) {
+      if (!this.isValidReadinessTransition(existing.readiness as BedReadiness, dto.readiness)) {
+        throw new BadRequestException({
+          code: 'INVALID_READINESS_TRANSITION',
+          message: `Cannot move from ${existing.readiness} to ${dto.readiness}`,
+        });
+      }
+    }
     const updated = await this.prisma.bed.update({
       where: { id: bedId },
       data: {
@@ -262,18 +283,37 @@ export class HospitalService {
   async setBedReadiness(bedId: string, readiness: BedReadiness, actor: { id: string; role: string }) {
     const bed = await this.prisma.bed.findUnique({ where: { id: bedId } });
     if (!bed) throw new NotFoundException({ code: 'BED_NOT_FOUND', message: 'Bed not found' });
-    if (readiness === BedReadiness.READY && !bed.staffed) throw new BadRequestException({ code: 'NOT_STAFFED', message: 'A space cannot be marked ready without assigned staff' });
+    if (readiness === BedReadiness.READY && !bed.staffed) {
+      throw new BadRequestException({ code: 'NOT_STAFFED', message: 'A space cannot be marked ready without assigned staff' });
+    }
+    if (readiness !== bed.readiness && !this.isValidReadinessTransition(bed.readiness as BedReadiness, readiness)) {
+      throw new BadRequestException({
+        code: 'INVALID_READINESS_TRANSITION',
+        message: `Cannot move from ${bed.readiness} to ${readiness}`,
+      });
+    }
     const updated = await this.prisma.bed.update({ where: { id: bedId }, data: { readiness, responsiblePerson: actor.id, lastConfirmedAt: new Date() } });
     await this.audit.record({ actorId: actor.id, action: 'BED_READINESS', entity: 'Bed', entityId: bedId, before: { readiness: bed.readiness }, after: { readiness } });
     const result = this.withStaleFlag(updated);
     this.realtime.emitToRoom('dispatch', 'bed.updated', result);
     return result;
   }
+  async getPreAlert(id: string) {
+    const p = await this.prisma.preAlert.findUnique({ where: { id } });
+    if (!p) throw new NotFoundException({ code: 'PREALERT_NOT_FOUND', message: 'Pre-alert not found' });
+    return p;
+  }
+
   async preAlert(caseId: string, dto: PreAlertDto, actor: { id: string; role: string }) {
+    // Resolve the duty coordinator for the receiving hospital to use as the escalation owner
+    const dutyCoordinator = await this.prisma.user.findFirst({
+      where: { hospitalId: dto.hospitalId, role: 'DUTY_COORDINATOR', active: true },
+      select: { id: true },
+    });
     const p = await this.prisma.preAlert.create({ data: { caseId, hospitalId: dto.hospitalId, requiredService: dto.requiredService, clinicalSummary: dto.clinicalSummary, priority: dto.priority, etaMinutes: dto.etaMinutes } });
     await this.prisma.emergencyCase.update({ where: { id: caseId }, data: { hospitalId: dto.hospitalId, events: { create: { type: 'PREALERT_SENT', authorId: actor.id, eventTime: new Date(), payload: { hospitalId: dto.hospitalId } } } } });
     this.realtime.emitToRoom('hospital:' + dto.hospitalId, 'prealert.created', p);
-    await this.escalation.createAlert({ caseId, ownerId: null, kind: 'HOSPITAL_PREALERT' });
+    await this.escalation.createAlert({ caseId, ownerId: dutyCoordinator?.id ?? null, kind: 'HOSPITAL_PREALERT' });
     return p;
   }
   async acknowledgePreAlert(id: string, body: { receivingClinician: string; bedId?: string }, actor: { id: string; role: string }) {
@@ -282,6 +322,7 @@ export class HospitalService {
     const updated = await this.prisma.preAlert.update({ where: { id }, data: { status: 'ACKNOWLEDGED', acknowledgedAt: new Date(), acknowledgedBy: actor.id, receivingClinician: body.receivingClinician, bedId: body.bedId } });
     await this.prisma.caseEvent.create({ data: { caseId: p.caseId, type: 'PREALERT_ACKNOWLEDGED', authorId: actor.id, eventTime: new Date(), payload: { receivingClinician: body.receivingClinician } } });
     await this.audit.record({ actorId: actor.id, action: 'PREALERT_ACK', entity: 'PreAlert', entityId: id });
+    await this.escalation.acknowledgePreAlert(p.caseId);
     this.realtime.emitToRoom('case:' + p.caseId, 'prealert.acknowledged', updated);
     this.realtime.emitToRoom('dispatch', 'prealert.acknowledged', updated);
     return updated;
@@ -289,7 +330,7 @@ export class HospitalService {
   async recordArrival(caseId: string, actor: { id: string; role: string }) {
     const c = await this.prisma.emergencyCase.findUnique({ where: { id: caseId } });
     if (!c) throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
-    if (![CaseStatus.TRANSPORTING, CaseStatus.AT_HOSPITAL].includes(c.status as CaseStatus)) throw new BadRequestException({ code: 'INVALID_STATE', message: 'Arrival only during transport' });
+    if (c.status !== CaseStatus.TRANSPORTING) throw new BadRequestException({ code: 'INVALID_STATE', message: 'Arrival can only be recorded while transporting' });
     const updated = await this.prisma.emergencyCase.update({ where: { id: caseId }, data: { status: CaseStatus.AT_HOSPITAL, events: { create: { type: 'ARRIVAL', authorId: actor.id, eventTime: new Date() } } } });
     this.realtime.emitToCase(caseId, 'case.updated', updated);
     return updated;

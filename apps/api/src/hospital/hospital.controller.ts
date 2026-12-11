@@ -115,14 +115,32 @@ export class HospitalController {
   deleteBed(@Param('bedId') bedId: string, @Req() req: any) {
     return this.service.deleteBed(bedId, req.user);
   }
-  @Post('beds/:id/readiness') @Roles('HOSPITAL_RECEPTION' as any, 'CLINICIAN' as any, 'WARD_MANAGER' as any, 'DUTY_COORDINATOR' as any)
+  @Post('beds/:id/readiness')
+  @Roles(Role.HOSPITAL_RECEPTION, Role.CLINICIAN, Role.WARD_MANAGER, Role.DUTY_COORDINATOR)
+  @ApiOperation({ summary: 'Set bed readiness (must follow allowed transition sequence)' })
   bed(@Param('id') id: string, @Body() dto: BedDto, @Req() req: any) { return this.service.setBedReadiness(id, dto.readiness, req.user); }
-  @Post('cases/:caseId/prealert') @Roles('AMBULANCE_CREW' as any)
+
+  @Get('prealerts/:id')
+  @ApiOperation({ summary: 'Get a single pre-alert by ID' })
+  getPreAlert(@Param('id') id: string) { return this.service.getPreAlert(id); }
+
+  @Post('cases/:caseId/prealert')
+  @Roles(Role.AMBULANCE_CREW)
+  @ApiOperation({ summary: 'Send a structured pre-alert to the receiving hospital (Crew only)' })
   preAlert(@Param('caseId') caseId: string, @Body() dto: PreAlertDto, @Req() req: any) { return this.service.preAlert(caseId, dto, req.user); }
-  @Post('prealerts/:id/acknowledge') @Roles('HOSPITAL_RECEPTION' as any, 'CLINICIAN' as any, 'DUTY_COORDINATOR' as any)
+
+  @Post('prealerts/:id/acknowledge')
+  @Roles(Role.HOSPITAL_RECEPTION, Role.CLINICIAN, Role.DUTY_COORDINATOR)
+  @ApiOperation({ summary: 'Acknowledge a pre-alert, name the receiving clinician and allocate a bed' })
   ack(@Param('id') id: string, @Body() dto: AckDto, @Req() req: any) { return this.service.acknowledgePreAlert(id, dto, req.user); }
-  @Post('cases/:caseId/arrival') @Roles('HOSPITAL_RECEPTION' as any, 'CLINICIAN' as any)
+
+  @Post('cases/:caseId/arrival')
+  @Roles(Role.HOSPITAL_RECEPTION, Role.CLINICIAN)
+  @ApiOperation({ summary: 'Record ambulance arrival at hospital (case must be TRANSPORTING)' })
   arrival(@Param('caseId') caseId: string, @Req() req: any) { return this.service.recordArrival(caseId, req.user); }
-  @Post('cases/:caseId/handover') @Roles('CLINICIAN' as any, 'DUTY_COORDINATOR' as any)
+
+  @Post('cases/:caseId/handover')
+  @Roles(Role.CLINICIAN, Role.DUTY_COORDINATOR)
+  @ApiOperation({ summary: 'Record clinical handover — separate event from arrival' })
   handover(@Param('caseId') caseId: string, @Body() dto: HandoverDto, @Req() req: any) { return this.service.recordHandover(caseId, dto, req.user); }
 }
