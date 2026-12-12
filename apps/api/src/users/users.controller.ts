@@ -1,4 +1,4 @@
-﻿import { Body, Controller, Get, NotFoundException, Param, Patch, Post, UseGuards } from '@nestjs/common';
+﻿import { Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { IsEmail, IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
 import { Roles } from '../common/auth.decorators';
@@ -30,6 +30,12 @@ class CreateUserDto {
   ambulanceId?: string;
 }
 
+class RegisterFcmTokenDto {
+  @IsString()
+  @MinLength(10)
+  fcmToken!: string;
+}
+
 @Controller('users')
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 export class UsersController {
@@ -43,6 +49,28 @@ export class UsersController {
     });
   }
 
+  @Get(':id')
+  async getUser(@Param('id') id: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        phone: true,
+        role: true,
+        active: true,
+        hospitalId: true,
+        ambulanceId: true,
+        createdAt: true,
+      },
+    });
+    if (!user) {
+      throw new NotFoundException({ code: 'USER_NOT_FOUND', message: 'User not found' });
+    }
+    return user;
+  }
+
   @Post()
   @Roles(Role.SYSTEM_ADMIN)
   async create(@Body() dto: CreateUserDto) {
@@ -54,6 +82,25 @@ export class UsersController {
     });
   }
 
+  @Patch(':id')
+  @Roles(Role.SYSTEM_ADMIN)
+  async update(@Param('id') id: string, @Body() dto: Partial<CreateUserDto>) {
+    const existing = await this.prisma.user.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException({ code: 'USER_NOT_FOUND', message: 'User not found' });
+    }
+    const { password, ...rest } = dto;
+    const updateData: any = { ...rest };
+    if (password) {
+      updateData.passwordHash = await bcrypt.hash(password, 10);
+    }
+    return this.prisma.user.update({
+      where: { id },
+      data: updateData,
+      select: { id: true, email: true, fullName: true, role: true, active: true },
+    });
+  }
+
   @Patch(':id/deactivate')
   @Roles(Role.SYSTEM_ADMIN)
   async deactivate(@Param('id') id: string) {
@@ -62,5 +109,60 @@ export class UsersController {
       throw new NotFoundException({ code: 'USER_NOT_FOUND', message: 'User not found' });
     }
     return this.prisma.user.update({ where: { id }, data: { active: false }, select: { id: true, active: true } });
+  }
+
+  // Push Notification Endpoints for Mobile App
+  @Post('me/fcm-token')
+  async registerFcmToken(@Req() req: any, @Body() dto: RegisterFcmTokenDto) {
+    const userId = req.user.id;
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        fcmToken: dto.fcmToken,
+        fcmTokenUpdatedAt: new Date(),
+      },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        fcmTokenUpdatedAt: true,
+      },
+    });
+    return {
+      message: 'FCM token registered successfully',
+      user: updated,
+    };
+  }
+
+  @Delete('me/fcm-token')
+  async removeFcmToken(@Req() req: any) {
+    const userId = req.user.id;
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        fcmToken: null,
+        fcmTokenUpdatedAt: null,
+      },
+    });
+    return {
+      message: 'FCM token removed successfully',
+    };
+  }
+
+  @Get('me/fcm-token')
+  async getFcmTokenStatus(@Req() req: any) {
+    const userId = req.user.id;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        fcmTokenUpdatedAt: true,
+      },
+    });
+    return {
+      hasToken: !!user?.fcmTokenUpdatedAt,
+      lastUpdated: user?.fcmTokenUpdatedAt,
+    };
   }
 }
