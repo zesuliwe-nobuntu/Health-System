@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import {
@@ -6,10 +5,13 @@ import {
   View,
   Text,
   TextInput,
-  Button,
+  Pressable,
   Alert,
   StyleSheet,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
 } from 'react-native';
 
 import { apiRequest } from '../../services/api/client';
@@ -33,6 +35,8 @@ type LoginResponse = {
 };
 
 export default function CrewLoginScreen() {
+  const navigation = useNavigation<any>();
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -41,7 +45,10 @@ export default function CrewLoginScreen() {
 
   async function handleLogin() {
     if (!email.trim() || !password.trim()) {
-      Alert.alert('Missing details', 'Please enter your email and password.');
+      Alert.alert(
+        'Missing details',
+        'Please enter your email and password.'
+      );
       return;
     }
 
@@ -60,15 +67,16 @@ export default function CrewLoginScreen() {
         }
       );
 
+      if (response.user.role !== 'AMBULANCE_CREW') {
+        throw new Error('This account is not registered as ambulance crew.');
+      }
+
       await saveToken(response.accessToken);
       await saveRefreshToken(response.refreshToken);
 
       setAuth(response.accessToken, response.user);
 
-      Alert.alert(
-        'Login successful',
-        `Welcome, ${response.user.fullName}`
-      );
+      navigation.navigate('CrewHome');
     } catch (error) {
       Alert.alert(
         'Login failed',
@@ -83,80 +91,168 @@ export default function CrewLoginScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-        <Text style={styles.title}>Crew Login</Text>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.content}>
+            <View style={styles.header}>
+              <Text style={styles.eyebrow}>EMERGENCY CARE PLATFORM</Text>
+              <Text style={styles.title}>Crew Login</Text>
+              <Text style={styles.description}>
+                Sign in to access your ambulance crew dashboard and
+                emergency assignments.
+              </Text>
+            </View>
 
-        <Text style={styles.description}>
-          Sign in to access your ambulance crew dashboard.
-        </Text>
+            <View style={styles.form}>
+              <Text style={styles.label}>Email address</Text>
 
-        <Text style={styles.label}>Email address</Text>
-        <TextInput
-          style={styles.input}
-          value={email}
-          onChangeText={setEmail}
-          placeholder="Enter your email"
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoCorrect={false}
-          accessibilityLabel="Email address"
-        />
+              <TextInput
+                style={styles.input}
+                value={email}
+                onChangeText={setEmail}
+                placeholder="Enter your email"
+                placeholderTextColor="#777777"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                accessibilityLabel="Email address"
+                editable={!loading}
+              />
 
-        <Text style={styles.label}>Password</Text>
-        <TextInput
-          style={styles.input}
-          value={password}
-          onChangeText={setPassword}
-          placeholder="Enter your password"
-          secureTextEntry
-          accessibilityLabel="Password"
-        />
+              <Text style={styles.label}>Password</Text>
 
-        <Button
-          title={loading ? 'Signing in...' : 'Sign in'}
-          onPress={handleLogin}
-          disabled={loading}
-        />
+              <TextInput
+                style={styles.input}
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Enter your password"
+                placeholderTextColor="#777777"
+                secureTextEntry
+                autoCapitalize="none"
+                accessibilityLabel="Password"
+                editable={!loading}
+              />
 
-        {loading && <ActivityIndicator style={styles.loader} />}
-      </View>
+              <Pressable
+                style={[
+                  styles.loginButton,
+                  loading && styles.disabledButton,
+                ]}
+                onPress={handleLogin}
+                disabled={loading}
+                accessibilityRole="button"
+                accessibilityLabel="Sign in to crew dashboard"
+              >
+                {loading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.loginButtonText}>
+                    Sign in
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+
+            <View style={styles.footer}>
+              <Text style={styles.footerText}>
+                Authorised ambulance crew members only.
+              </Text>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
-    padding: 20,
+    backgroundColor: '#F4F7FA',
+  },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
+    padding: 24,
   },
   content: {
-    gap: 14,
+    width: '100%',
+    gap: 30,
+  },
+  header: {
+    gap: 12,
+  },
+  eyebrow: {
+    color: '#B58A35',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 2,
+    textAlign: 'center',
   },
   title: {
-    fontSize: 28,
-    fontWeight: 'bold',
+    color: '#123047',
+    fontSize: 32,
+    fontWeight: '800',
     textAlign: 'center',
   },
   description: {
+    color: '#64748B',
     fontSize: 15,
-    color: '#666666',
+    lineHeight: 23,
     textAlign: 'center',
-    marginBottom: 20,
+  },
+  form: {
+    gap: 14,
+    backgroundColor: '#FFFFFF',
+    padding: 22,
+    borderRadius: 16,
   },
   label: {
+    color: '#123047',
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   input: {
+    minHeight: 56,
     borderWidth: 1,
-    borderColor: '#CCCCCC',
-    borderRadius: 8,
-    padding: 12,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 15,
     fontSize: 16,
+    color: '#123047',
+    backgroundColor: '#FFFFFF',
   },
-  loader: {
-    marginTop: 10,
+  loginButton: {
+    minHeight: 60,
+    borderRadius: 10,
+    backgroundColor: '#123047',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  disabledButton: {
+    opacity: 0.6,
+  },
+  loginButtonText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  footer: {
+    alignItems: 'center',
+  },
+  footerText: {
+    color: '#64748B',
+    fontSize: 13,
+    textAlign: 'center',
   },
 });
