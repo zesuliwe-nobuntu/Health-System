@@ -12,12 +12,19 @@ import {
   ActivityIndicator,
 } from 'react-native';
 
-import {
-  AmbulanceStatus,
-} from '@ecp/shared-types';
-
+import { AmbulanceStatus } from '@ecp/shared-types';
 import { apiRequest } from '../../services/api/client';
 import { useAuthStore } from '../../store/authStore';
+
+const DELAY_REASONS = [
+  'Heavy traffic',
+  'Road closure',
+  'Vehicle breakdown',
+  'Bad weather',
+  'Patient-related delay',
+  'Scene access difficulty',
+  'Other',
+];
 
 export default function CrewHomeScreen() {
   const accessToken = useAuthStore((state) => state.accessToken);
@@ -28,6 +35,18 @@ export default function CrewHomeScreen() {
   const [assignmentId, setAssignmentId] = useState('');
   const [responding, setResponding] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  const [currentStatus, setCurrentStatus] =
+    useState<AmbulanceStatus | null>(null);
+
+  const [selectedDelay, setSelectedDelay] =
+    useState<string | null>(null);
+
+  const [cleaningConfirmed, setCleaningConfirmed] =
+    useState(false);
+
+  const [restockingConfirmed, setRestockingConfirmed] =
+    useState(false);
 
   const isLoggedIn = Boolean(accessToken && user);
 
@@ -49,7 +68,9 @@ export default function CrewHomeScreen() {
           method: 'POST',
           body: JSON.stringify({
             accept,
-            reason: accept ? undefined : 'Unable to respond to assignment',
+            reason: accept
+              ? undefined
+              : 'Unable to respond to assignment',
           }),
         }
       );
@@ -79,7 +100,10 @@ export default function CrewHomeScreen() {
     }
   }
 
-  async function updateAmbulanceStatus(status: AmbulanceStatus) {
+  async function updateAmbulanceStatus(
+    status: AmbulanceStatus,
+    delayReason?: string
+  ) {
     if (!user?.ambulanceId) {
       Alert.alert(
         'Ambulance unavailable',
@@ -95,11 +119,20 @@ export default function CrewHomeScreen() {
         `/dispatch/ambulances/${encodeURIComponent(user.ambulanceId)}/status`,
         {
           method: 'POST',
-          body: JSON.stringify({ status }),
+          body: JSON.stringify({
+            status,
+            delayReason,
+          }),
         }
       );
 
-      Alert.alert('Status updated', `Ambulance status: ${status}`);
+      setCurrentStatus(status);
+      setSelectedDelay(null);
+
+      Alert.alert(
+        'Status updated',
+        `Ambulance status: ${status}`
+      );
     } catch (error) {
       Alert.alert(
         'Status update failed',
@@ -112,18 +145,66 @@ export default function CrewHomeScreen() {
     }
   }
 
+  function reportDelay() {
+    if (!selectedDelay) {
+      Alert.alert(
+        'Select a reason',
+        'Please select a reason for the delay.'
+      );
+      return;
+    }
+
+    if (!currentStatus) {
+      Alert.alert(
+        'Status required',
+        'Please update your ambulance status before reporting a delay.'
+      );
+      return;
+    }
+
+    updateAmbulanceStatus(currentStatus, selectedDelay);
+  }
+
+  function confirmAvailableAgain() {
+    if (!cleaningConfirmed || !restockingConfirmed) {
+      Alert.alert(
+        'Readiness confirmation required',
+        'Please confirm that the ambulance has been cleaned and restocked.'
+      );
+      return;
+    }
+
+    Alert.alert(
+      'Confirm availability',
+      'Is the ambulance cleaned, restocked and ready for another emergency?',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Yes, make available',
+          onPress: () => {
+            updateAmbulanceStatus(AmbulanceStatus.AVAILABLE);
+          },
+        },
+      ]
+    );
+  }
+
   function handleLogout() {
     Alert.alert(
       'Log out',
       'Are you sure you want to log out?',
       [
-        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
         {
           text: 'Log out',
           style: 'destructive',
-          onPress: () => {
-            logout();
-          },
+          onPress: logout,
         },
       ]
     );
@@ -138,8 +219,14 @@ export default function CrewHomeScreen() {
         {/* Dashboard header */}
         <View style={styles.header}>
           <View>
-            <Text style={styles.eyebrow}>EMERGENCY CARE PLATFORM</Text>
-            <Text style={styles.title}>Crew Dashboard</Text>
+            <Text style={styles.eyebrow}>
+              EMERGENCY CARE PLATFORM
+            </Text>
+
+            <Text style={styles.title}>
+              Crew Dashboard
+            </Text>
+
             <Text style={styles.welcome}>
               Welcome, {user?.fullName || 'Crew Member'}
             </Text>
@@ -151,15 +238,21 @@ export default function CrewHomeScreen() {
             accessibilityRole="button"
             accessibilityLabel="Log out"
           >
-            <Text style={styles.logoutText}>Log out</Text>
+            <Text style={styles.logoutText}>
+              Log out
+            </Text>
           </Pressable>
         </View>
 
         {/* Login status */}
         <View style={styles.statusCard}>
           <View style={styles.statusIndicator} />
+
           <View style={styles.statusTextContainer}>
-            <Text style={styles.cardTitle}>Authentication</Text>
+            <Text style={styles.cardTitle}>
+              Authentication
+            </Text>
+
             <Text style={styles.cardDescription}>
               {isLoggedIn
                 ? 'You are signed in as ambulance crew.'
@@ -170,12 +263,26 @@ export default function CrewHomeScreen() {
 
         {/* Crew information */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Crew information</Text>
+          <Text style={styles.sectionTitle}>
+            Crew information
+          </Text>
 
           <View style={styles.infoCard}>
-            <InfoRow label="Full name" value={user?.fullName} />
-            <InfoRow label="Email" value={user?.email} />
-            <InfoRow label="Crew role" value={user?.role} />
+            <InfoRow
+              label="Full name"
+              value={user?.fullName}
+            />
+
+            <InfoRow
+              label="Email"
+              value={user?.email}
+            />
+
+            <InfoRow
+              label="Crew role"
+              value={user?.role}
+            />
+
             <InfoRow
               label="Ambulance ID"
               value={user?.ambulanceId || 'Not assigned'}
@@ -185,12 +292,15 @@ export default function CrewHomeScreen() {
 
         {/* Assignment alert */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Assignment alert</Text>
+          <Text style={styles.sectionTitle}>
+            Assignment alert
+          </Text>
 
           <View style={styles.assignmentCard}>
             <Text style={styles.assignmentTitle}>
               No live assignment feed connected
             </Text>
+
             <Text style={styles.cardDescription}>
               Assignment notifications and automatic case delivery
               are awaiting backend integration.
@@ -198,7 +308,10 @@ export default function CrewHomeScreen() {
 
             <View style={styles.divider} />
 
-            <Text style={styles.label}>Case ID</Text>
+            <Text style={styles.label}>
+              Case ID
+            </Text>
+
             <TextInput
               style={styles.input}
               value={caseId}
@@ -209,7 +322,10 @@ export default function CrewHomeScreen() {
               editable={!responding}
             />
 
-            <Text style={styles.label}>Assignment ID</Text>
+            <Text style={styles.label}>
+              Assignment ID
+            </Text>
+
             <TextInput
               style={styles.input}
               value={assignmentId}
@@ -223,12 +339,12 @@ export default function CrewHomeScreen() {
             <Pressable
               style={[
                 styles.acceptButton,
-                (!isLoggedIn || responding) && styles.disabledButton,
+                (!isLoggedIn || responding) &&
+                  styles.disabledButton,
               ]}
               onPress={() => respondToAssignment(true)}
               disabled={!isLoggedIn || responding}
               accessibilityRole="button"
-              accessibilityLabel="Accept assignment"
             >
               {responding ? (
                 <ActivityIndicator color="#FFFFFF" />
@@ -242,12 +358,12 @@ export default function CrewHomeScreen() {
             <Pressable
               style={[
                 styles.declineButton,
-                (!isLoggedIn || responding) && styles.disabledButton,
+                (!isLoggedIn || responding) &&
+                  styles.disabledButton,
               ]}
               onPress={() => respondToAssignment(false)}
               disabled={!isLoggedIn || responding}
               accessibilityRole="button"
-              accessibilityLabel="Decline assignment"
             >
               <Text style={styles.actionButtonText}>
                 Decline assignment
@@ -258,7 +374,9 @@ export default function CrewHomeScreen() {
 
         {/* Case brief */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Case brief</Text>
+          <Text style={styles.sectionTitle}>
+            Case brief
+          </Text>
 
           <View style={styles.infoCard}>
             <Text style={styles.cardDescription}>
@@ -266,32 +384,81 @@ export default function CrewHomeScreen() {
               provides the assigned case details.
             </Text>
 
-            <InfoRow label="Case number" value="Awaiting assignment" />
-            <InfoRow label="Location" value="Awaiting case details" />
-            <InfoRow label="Presenting problem" value="Awaiting case details" />
-            <InfoRow label="Triage priority" value="Awaiting case details" />
-            <InfoRow label="Access hazards" value="Awaiting case details" />
-            <InfoRow label="Medical alerts" value="Awaiting case details" />
-            <InfoRow label="Destination" value="Awaiting case details" />
-            <InfoRow label="Case owner" value="Awaiting case details" />
-            <InfoRow label="Clinical contact" value="Awaiting case details" />
+            <InfoRow
+              label="Case number"
+              value="Awaiting assignment"
+            />
+
+            <InfoRow
+              label="Location"
+              value="Awaiting case details"
+            />
+
+            <InfoRow
+              label="Presenting problem"
+              value="Awaiting case details"
+            />
+
+            <InfoRow
+              label="Triage priority"
+              value="Awaiting case details"
+            />
+
+            <InfoRow
+              label="Access hazards"
+              value="Awaiting case details"
+            />
+
+            <InfoRow
+              label="Medical alerts"
+              value="Awaiting case details"
+            />
+
+            <InfoRow
+              label="Destination"
+              value="Awaiting case details"
+            />
+
+            <InfoRow
+              label="Case owner"
+              value="Awaiting case details"
+            />
+
+            <InfoRow
+              label="Clinical contact"
+              value="Awaiting case details"
+            />
           </View>
         </View>
 
         {/* Ambulance status */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Ambulance status</Text>
+          <Text style={styles.sectionTitle}>
+            Ambulance status
+          </Text>
 
           <Text style={styles.cardDescription}>
-            Update your ambulance availability and operational status.
+            Update your ambulance status using the large buttons below.
           </Text>
+
+          <View style={styles.currentStatusCard}>
+            <Text style={styles.currentStatusLabel}>
+              Current status in this session
+            </Text>
+
+            <Text style={styles.currentStatusValue}>
+              {currentStatus || 'Not updated yet'}
+            </Text>
+          </View>
 
           <View style={styles.statusButtons}>
             <StatusButton
-              title="Available"
+              title="Travelling"
               disabled={!isLoggedIn || updatingStatus}
               onPress={() =>
-                updateAmbulanceStatus(AmbulanceStatus.AVAILABLE)
+                updateAmbulanceStatus(
+                  AmbulanceStatus.TRAVELLING
+                )
               }
             />
 
@@ -299,7 +466,9 @@ export default function CrewHomeScreen() {
               title="At scene"
               disabled={!isLoggedIn || updatingStatus}
               onPress={() =>
-                updateAmbulanceStatus(AmbulanceStatus.AT_SCENE)
+                updateAmbulanceStatus(
+                  AmbulanceStatus.AT_SCENE
+                )
               }
             />
 
@@ -307,7 +476,9 @@ export default function CrewHomeScreen() {
               title="Transporting"
               disabled={!isLoggedIn || updatingStatus}
               onPress={() =>
-                updateAmbulanceStatus(AmbulanceStatus.TRANSPORTING)
+                updateAmbulanceStatus(
+                  AmbulanceStatus.TRANSPORTING
+                )
               }
             />
 
@@ -315,15 +486,164 @@ export default function CrewHomeScreen() {
               title="At hospital"
               disabled={!isLoggedIn || updatingStatus}
               onPress={() =>
-                updateAmbulanceStatus(AmbulanceStatus.AT_HOSPITAL)
+                updateAmbulanceStatus(
+                  AmbulanceStatus.AT_HOSPITAL
+                )
               }
             />
+
+            <StatusButton
+              title="Cleaning"
+              disabled={!isLoggedIn || updatingStatus}
+              onPress={() =>
+                updateAmbulanceStatus(
+                  AmbulanceStatus.CLEANING
+                )
+              }
+            />
+          </View>
+
+          {/* Delay reasons */}
+          <View style={styles.delayCard}>
+            <Text style={styles.subsectionTitle}>
+              Report a delay
+            </Text>
+
+            <Text style={styles.cardDescription}>
+              Select the reason for the delay.
+            </Text>
+
+            {DELAY_REASONS.map((reason) => (
+              <Pressable
+                key={reason}
+                style={[
+                  styles.delayOption,
+                  selectedDelay === reason &&
+                    styles.selectedDelayOption,
+                ]}
+                onPress={() => setSelectedDelay(reason)}
+                disabled={!isLoggedIn || updatingStatus}
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: selectedDelay === reason,
+                }}
+              >
+                <Text
+                  style={[
+                    styles.delayOptionText,
+                    selectedDelay === reason &&
+                      styles.selectedDelayText,
+                  ]}
+                >
+                  {selectedDelay === reason ? '✓  ' : '○  '}
+                  {reason}
+                </Text>
+              </Pressable>
+            ))}
+
+            <Pressable
+              style={[
+                styles.delayButton,
+                (!isLoggedIn ||
+                  updatingStatus ||
+                  !selectedDelay ||
+                  !currentStatus) &&
+                  styles.disabledButton,
+              ]}
+              onPress={reportDelay}
+              disabled={
+                !isLoggedIn ||
+                updatingStatus ||
+                !selectedDelay ||
+                !currentStatus
+              }
+            >
+              <Text style={styles.actionButtonText}>
+                Report delay
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Readiness confirmation */}
+          <View style={styles.readinessCard}>
+            <Text style={styles.subsectionTitle}>
+              Ready for another emergency?
+            </Text>
+
+            <Text style={styles.cardDescription}>
+              Confirm both tasks before making your ambulance available.
+            </Text>
+
+            <Pressable
+              style={styles.confirmationRow}
+              onPress={() =>
+                setCleaningConfirmed(!cleaningConfirmed)
+              }
+              disabled={updatingStatus}
+              accessibilityRole="checkbox"
+              accessibilityState={{
+                checked: cleaningConfirmed,
+              }}
+            >
+              <Text style={styles.confirmationIcon}>
+                {cleaningConfirmed ? '☑' : '□'}
+              </Text>
+
+              <Text style={styles.confirmationText}>
+                Ambulance has been cleaned
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.confirmationRow}
+              onPress={() =>
+                setRestockingConfirmed(!restockingConfirmed)
+              }
+              disabled={updatingStatus}
+              accessibilityRole="checkbox"
+              accessibilityState={{
+                checked: restockingConfirmed,
+              }}
+            >
+              <Text style={styles.confirmationIcon}>
+                {restockingConfirmed ? '☑' : '□'}
+              </Text>
+
+              <Text style={styles.confirmationText}>
+                Medical equipment and supplies have been restocked
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={[
+                styles.availableButton,
+                (!isLoggedIn ||
+                  updatingStatus ||
+                  !cleaningConfirmed ||
+                  !restockingConfirmed) &&
+                  styles.disabledButton,
+              ]}
+              onPress={confirmAvailableAgain}
+              disabled={
+                !isLoggedIn ||
+                updatingStatus ||
+                !cleaningConfirmed ||
+                !restockingConfirmed
+              }
+              accessibilityRole="button"
+              accessibilityLabel="Confirm ambulance is ready and available"
+            >
+              <Text style={styles.actionButtonText}>
+                Available again
+              </Text>
+            </Pressable>
           </View>
 
           {updatingStatus && (
             <ActivityIndicator
               style={styles.loader}
               color="#123047"
+              size="large"
             />
           )}
         </View>
@@ -345,8 +665,13 @@ function InfoRow({
 }) {
   return (
     <View style={styles.infoRow}>
-      <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={styles.infoValue}>{value || 'Not available'}</Text>
+      <Text style={styles.infoLabel}>
+        {label}
+      </Text>
+
+      <Text style={styles.infoValue}>
+        {value || 'Not available'}
+      </Text>
     </View>
   );
 }
@@ -371,7 +696,9 @@ function StatusButton({
       accessibilityRole="button"
       accessibilityLabel={`Set ambulance status to ${title}`}
     >
-      <Text style={styles.statusButtonText}>{title}</Text>
+      <Text style={styles.statusButtonText}>
+        {title}
+      </Text>
     </Pressable>
   );
 }
@@ -425,6 +752,11 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 19,
+    fontWeight: '800',
+    color: '#123047',
+  },
+  subsectionTitle: {
+    fontSize: 17,
     fontWeight: '800',
     color: '#123047',
   },
@@ -527,21 +859,106 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '800',
+    textAlign: 'center',
+  },
+  currentStatusCard: {
+    backgroundColor: '#E8EEF5',
+    padding: 16,
+    borderRadius: 12,
+    gap: 6,
+  },
+  currentStatusLabel: {
+    color: '#64748B',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  currentStatusValue: {
+    color: '#123047',
+    fontSize: 19,
+    fontWeight: '800',
   },
   statusButtons: {
     gap: 10,
   },
   statusButton: {
-    minHeight: 60,
+    minHeight: 68,
     borderRadius: 12,
     backgroundColor: '#123047',
     alignItems: 'center',
     justifyContent: 'center',
+    padding: 12,
   },
   statusButtonText: {
     color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  delayCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    gap: 12,
+  },
+  delayOption: {
+    minHeight: 50,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    padding: 12,
+    justifyContent: 'center',
+  },
+  selectedDelayOption: {
+    backgroundColor: '#E7F5EC',
+    borderColor: '#16803C',
+  },
+  delayOptionText: {
+    color: '#123047',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  selectedDelayText: {
+    color: '#16803C',
+    fontWeight: '800',
+  },
+  delayButton: {
+    minHeight: 58,
+    backgroundColor: '#B58A35',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+  },
+  readinessCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    gap: 14,
+  },
+  confirmationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 52,
+    gap: 12,
+    paddingVertical: 8,
+  },
+  confirmationIcon: {
+    color: '#16803C',
+    fontSize: 27,
+    fontWeight: '800',
+  },
+  confirmationText: {
+    color: '#123047',
+    fontSize: 15,
+    fontWeight: '600',
+    flex: 1,
+  },
+  availableButton: {
+    minHeight: 64,
+    backgroundColor: '#16803C',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
   },
   disabledButton: {
     opacity: 0.45,
