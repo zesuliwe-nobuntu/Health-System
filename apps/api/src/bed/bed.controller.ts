@@ -1,8 +1,10 @@
-import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import { BedService } from './bed.service';
 import { UpdateBedDto } from './dto/update-bed.dto';
 
 @Controller()
+@UseGuards(AuthGuard('jwt'))
 export class BedController {
   constructor(private readonly bedService: BedService) {}
 
