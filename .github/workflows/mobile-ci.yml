@@ -1,13 +1,21 @@
+
 name: Mobile CI
 
 on:
   push:
     branches:
       - main
-      - feature/MOB-01-mobile-setup
+      - 'feature/MOB-*'
   pull_request:
     branches:
       - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   mobile-checks:
@@ -29,5 +37,11 @@ jobs:
       - name: Build shared types
         run: npm run build -w packages/shared-types
 
+      - name: Run mobile tests
+        run: npm test -w apps/mobile -- --runInBand
+
+      - name: Run ESLint
+        run: npm run lint -w apps/mobile
+
       - name: TypeScript check
-        run: npx tsc --noEmit -p apps/mobile/tsconfig.json
+        run: npm run typecheck -w apps/mobile

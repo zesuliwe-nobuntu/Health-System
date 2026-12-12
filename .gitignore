@@ -9,3 +9,5 @@ dist/
 .agents/
 skills-lock.json
 *.log
+# Expo
+.expo/
