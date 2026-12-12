@@ -34,7 +34,7 @@ jobs:
         run: npm ci --ignore-scripts --legacy-peer-deps
 
       - name: Build shared types
-        run: npm run build -w packages/shared-types
+        run: ./node_modules/.bin/tsc -p packages/shared-types/tsconfig.json
 
       - name: Run mobile tests
         run: npm test -w apps/mobile -- --runInBand
