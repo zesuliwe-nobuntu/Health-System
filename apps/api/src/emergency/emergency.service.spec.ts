@@ -1,4 +1,4 @@
-﻿import { CASE_TRANSITIONS, CaseStatus } from '@ecp/shared-types';
+import { CASE_TRANSITIONS, CaseStatus } from '@ecp/shared-types';
 describe('Case state machine', () => {
   it('rejects invalid forward jump', () => {
     expect(CASE_TRANSITIONS[CaseStatus.RECEIVED]).not.toContain(CaseStatus.TRANSPORTING);

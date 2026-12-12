@@ -1,5 +1,11 @@
-﻿import { Global, Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
 import { RealtimeGateway } from './realtime.gateway';
+
 @Global()
-@Module({ providers: [RealtimeGateway], exports: [RealtimeGateway] })
+@Module({
+  imports: [JwtModule.register({ secret: process.env.JWT_ACCESS_SECRET ?? 'dev' })],
+  providers: [RealtimeGateway],
+  exports: [RealtimeGateway],
+})
 export class RealtimeModule {}

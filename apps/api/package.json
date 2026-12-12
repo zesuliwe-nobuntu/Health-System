@@ -2,7 +2,6 @@
   "name": "@ecp/api",
   "version": "0.1.0",
   "scripts": {
-    "postinstall": "prisma generate",
     "start:dev": "nest start --watch",
     "build": "nest build",
     "start": "node dist/main.js",
@@ -63,6 +62,10 @@
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"
     },
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "moduleNameMapper": {
+      "^@ecp/shared-types$": "<rootDir>/../../../packages/shared-types/dist/index.js"
+    },
+    "roots": ["<rootDir>"]
   }
 }
