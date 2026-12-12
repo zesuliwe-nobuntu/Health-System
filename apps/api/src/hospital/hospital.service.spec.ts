@@ -1,0 +1,122 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BedReadiness } from '@ecp/shared-types';
+import { HospitalService } from './hospital.service';
+
+describe('HospitalService (BE-HOSP-01)', () => {
+  let service: HospitalService;
+  let prisma: any;
+  let audit: any;
+  let realtime: any;
+  let escalation: any;
+
+  const actor = { id: 'user-1', role: 'SYSTEM_ADMIN' };
+
+  beforeEach(() => {
+    prisma = {
+      hospital: {
+        findMany: jest.fn(),
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
+      },
+      ward: {
+        findMany: jest.fn(),
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
+      },
+      bed: {
+        findMany: jest.fn(),
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
+      },
+    };
+    audit = { record: jest.fn().mockResolvedValue(undefined) };
+    realtime = { emitToRoom: jest.fn(), emitToCase: jest.fn() };
+    escalation = { createAlert: jest.fn() };
+    service = new HospitalService(prisma, audit, realtime, escalation);
+  });
+
+  it('creates a hospital and records an audit entry', async () => {
+    prisma.hospital.create.mockResolvedValue({ id: 'h1', name: 'Groote Schuur', services: ['TRAUMA'] });
+    const res = await service.createHospital({ name: 'Groote Schuur', services: ['TRAUMA'] }, actor);
+    expect(res.id).toBe('h1');
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'HOSPITAL_CREATED', entityId: 'h1' }));
+  });
+
+  it('throws NotFoundException when getting a missing hospital', async () => {
+    prisma.hospital.findUnique.mockResolvedValue(null);
+    await expect(service.getHospital('missing')).rejects.toThrow(NotFoundException);
+  });
+
+  it('lists hospital services', async () => {
+    prisma.hospital.findUnique.mockResolvedValue({ id: 'h1', name: 'Groote Schuur', services: ['TRAUMA', 'CARDIAC'] });
+    const res = await service.listHospitalServices('h1');
+    expect(res.services).toEqual(['TRAUMA', 'CARDIAC']);
+  });
+
+  it('creates a ward under an existing hospital', async () => {
+    prisma.hospital.findUnique.mockResolvedValue({ id: 'h1' });
+    prisma.ward.create.mockResolvedValue({ id: 'w1', hospitalId: 'h1', name: 'Trauma Unit' });
+    const res = await service.createWard('h1', { name: 'Trauma Unit' }, actor);
+    expect(res.id).toBe('w1');
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'WARD_CREATED', entityId: 'w1' }));
+  });
+
+  it('prevents creating a READY bed without assigned staff', async () => {
+    prisma.ward.findUnique.mockResolvedValue({ id: 'w1' });
+    await expect(
+      service.createBed('w1', { label: 'Bay 1', staffed: false, readiness: BedReadiness.READY }, actor),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('prevents removing staff from a READY bed', async () => {
+    prisma.bed.findUnique.mockResolvedValue({ id: 'b1', staffed: true, readiness: BedReadiness.READY });
+    await expect(service.updateBed('b1', { staffed: false }, actor)).rejects.toThrow(BadRequestException);
+  });
+
+  it('updates bed readiness via updateBed when staffed', async () => {
+    prisma.bed.findUnique.mockResolvedValue({ id: 'b1', label: 'Bay 1', staffed: true, readiness: BedReadiness.PREPARING });
+    prisma.bed.update.mockResolvedValue({ id: 'b1', label: 'Bay 1', staffed: true, readiness: BedReadiness.READY, lastConfirmedAt: new Date() });
+    const res = await service.updateBed('b1', { readiness: BedReadiness.READY }, actor);
+    expect(res.readiness).toBe(BedReadiness.READY);
+    expect(realtime.emitToRoom).toHaveBeenCalledWith('dispatch', 'bed.updated', res);
+  });
+
+  it('prevents marking a bed READY when not staffed', async () => {
+    prisma.bed.findUnique.mockResolvedValue({ id: 'b1', staffed: false, readiness: BedReadiness.UNAVAILABLE });
+    await expect(service.setBedReadiness('b1', BedReadiness.READY, actor)).rejects.toThrow(BadRequestException);
+  });
+
+  it('marks a staffed bed READY, records audit, and emits realtime event', async () => {
+    prisma.bed.findUnique.mockResolvedValue({ id: 'b1', staffed: true, readiness: BedReadiness.PREPARING });
+    prisma.bed.update.mockResolvedValue({ id: 'b1', staffed: true, readiness: BedReadiness.READY, lastConfirmedAt: new Date() });
+    const res = await service.setBedReadiness('b1', BedReadiness.READY, actor);
+    expect(res.readiness).toBe(BedReadiness.READY);
+    expect(res.isStale).toBe(false);
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'BED_READINESS', entityId: 'b1' }));
+    expect(realtime.emitToRoom).toHaveBeenCalledWith('dispatch', 'bed.updated', res);
+  });
+
+  it('flags beds with null or expired lastConfirmedAt as stale', () => {
+    const now = new Date('2026-12-08T12:00:00Z');
+    const old = new Date('2026-12-08T10:30:00Z');
+    const fresh = new Date('2026-12-08T11:30:00Z');
+    expect(service.isBedStale(null, now)).toBe(true);
+    expect(service.isBedStale(old, now)).toBe(true);
+    expect(service.isBedStale(fresh, now)).toBe(false);
+  });
+
+  it('lists stale beds with isStale flag', async () => {
+    prisma.bed.findMany.mockResolvedValue([
+      { id: 'b1', label: 'Bay 1', lastConfirmedAt: null, ward: { id: 'w1', hospitalId: 'h1' } },
+    ]);
+    const res = await service.listStaleBeds('h1');
+    expect(res).toHaveLength(1);
+    expect(res[0].isStale).toBe(true);
+  });
+});
