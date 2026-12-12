@@ -8,6 +8,9 @@
     "paths": {
       "@/*": [
         "src/*"
+      ],
+      "@ecp/shared-types": [
+        "../../packages/shared-types/src/index.ts"
       ]
     }
   },
