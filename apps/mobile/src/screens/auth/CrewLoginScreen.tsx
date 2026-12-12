@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import {
@@ -15,12 +16,20 @@ import {
 } from 'react-native';
 
 import { apiRequest } from '../../services/api/client';
+
 import {
   saveToken,
   saveRefreshToken,
 } from '../../services/api/tokenStorage';
+
 import { useAuthStore } from '../../store/authStore';
 
+// MOB-07: Import the function that requests notification permission.
+import {
+  requestNotificationPermission,
+} from '../../services/notifications/notificationService';
+
+// Describes the information returned by the backend after login.
 type LoginResponse = {
   accessToken: string;
   refreshToken: string;
@@ -37,17 +46,23 @@ type LoginResponse = {
 export default function CrewLoginScreen() {
   const navigation = useNavigation<any>();
 
+  // Store the email and password entered by the crew member.
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+
+  // Controls the loading indicator and prevents repeated login attempts.
   const [loading, setLoading] = useState(false);
 
+  // Get the authentication function from the Zustand store.
   const setAuth = useAuthStore((state) => state.setAuth);
 
+  // Handles crew authentication.
   async function handleLogin() {
+    // Validate that both login fields have been completed.
     if (!email.trim() || !password.trim()) {
       Alert.alert(
         'Missing details',
-        'Please enter your email and password.'
+        'Please enter your email and password.',
       );
       return;
     }
@@ -55,6 +70,7 @@ export default function CrewLoginScreen() {
     try {
       setLoading(true);
 
+      // Send the login details to the existing backend endpoint.
       const response = await apiRequest<LoginResponse>(
         '/auth/login',
         {
@@ -64,27 +80,59 @@ export default function CrewLoginScreen() {
             email: email.trim(),
             password,
           }),
-        }
+        },
       );
 
+      // Only ambulance crew accounts may access the crew dashboard.
       if (response.user.role !== 'AMBULANCE_CREW') {
-        throw new Error('This account is not registered as ambulance crew.');
+        throw new Error(
+          'This account is not registered as ambulance crew.',
+        );
       }
 
+      // Save the access and refresh tokens securely on the device.
       await saveToken(response.accessToken);
       await saveRefreshToken(response.refreshToken);
 
+      // Update the application's authentication state.
       setAuth(response.accessToken, response.user);
 
+      // MOB-07: Request permission to display emergency notifications.
+      // Permission failure must not prevent a successful login.
+      try {
+        const permissionGranted =
+          await requestNotificationPermission();
+
+        if (permissionGranted) {
+          console.log(
+            'Notification permission granted.',
+          );
+        } else {
+          console.log(
+            'Notification permission was not granted.',
+          );
+        }
+      } catch (notificationError) {
+        // Log notification errors separately.
+        // The crew member should still be allowed to log in.
+        console.warn(
+          'Unable to request notification permission:',
+          notificationError,
+        );
+      }
+
+      // Open the crew dashboard after successful authentication.
       navigation.navigate('CrewHome');
     } catch (error) {
+      // Display login errors to the user.
       Alert.alert(
         'Login failed',
         error instanceof Error
           ? error.message
-          : 'Unable to log in. Please try again.'
+          : 'Unable to log in. Please try again.',
       );
     } finally {
+      // Stop the loading indicator whether login succeeds or fails.
       setLoading(false);
     }
   }
@@ -101,8 +149,14 @@ export default function CrewLoginScreen() {
         >
           <View style={styles.content}>
             <View style={styles.header}>
-              <Text style={styles.eyebrow}>EMERGENCY CARE PLATFORM</Text>
-              <Text style={styles.title}>Crew Login</Text>
+              <Text style={styles.eyebrow}>
+                EMERGENCY CARE PLATFORM
+              </Text>
+
+              <Text style={styles.title}>
+                Crew Login
+              </Text>
+
               <Text style={styles.description}>
                 Sign in to access your ambulance crew dashboard and
                 emergency assignments.
@@ -110,7 +164,9 @@ export default function CrewLoginScreen() {
             </View>
 
             <View style={styles.form}>
-              <Text style={styles.label}>Email address</Text>
+              <Text style={styles.label}>
+                Email address
+              </Text>
 
               <TextInput
                 style={styles.input}
@@ -125,7 +181,9 @@ export default function CrewLoginScreen() {
                 editable={!loading}
               />
 
-              <Text style={styles.label}>Password</Text>
+              <Text style={styles.label}>
+                Password
+              </Text>
 
               <TextInput
                 style={styles.input}
@@ -171,6 +229,7 @@ export default function CrewLoginScreen() {
   );
 }
 
+// Styles for the crew login screen.
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
