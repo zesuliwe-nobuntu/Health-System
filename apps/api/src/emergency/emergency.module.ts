@@ -2,6 +2,7 @@
 import { EmergencyController } from './emergency.controller';
 import { EmergencyService } from './emergency.service';
 
+
 @Module({
   imports: [],
   controllers: [EmergencyController],
