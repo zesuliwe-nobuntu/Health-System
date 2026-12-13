@@ -31,6 +31,7 @@ export class EscalationService {
   async createAlert(params: {
     caseId: string;
     assignmentId?: string;
+    preAlertId?: string;
     ownerId: string | null;
     kind: 'CREW_ASSIGNMENT' | 'HOSPITAL_PREALERT';
   }) {
@@ -39,7 +40,7 @@ export class EscalationService {
       { ...params },
       {
         delay: TIMEOUT_SECONDS * 1000,
-        jobId: `${params.kind}:${params.assignmentId ?? params.caseId}`,
+        jobId: `${params.kind}-${params.assignmentId ?? params.preAlertId ?? params.caseId}`,
         removeOnComplete: true,
       },
     );
@@ -47,6 +48,10 @@ export class EscalationService {
   }
 
   async acknowledge(assignmentId: string) {
-    await this.queue.remove(`CREW_ASSIGNMENT:${assignmentId}`).catch(() => undefined);
+    await this.queue.remove(`CREW_ASSIGNMENT-${assignmentId}`).catch(() => undefined);
+  }
+
+  async acknowledgePreAlert(preAlertId: string) {
+    await this.queue.remove(`HOSPITAL_PREALERT-${preAlertId}`).catch(() => undefined);
   }
 }
