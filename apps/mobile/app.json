@@ -1,1 +1,23 @@
-﻿{ "expo": { "name": "ECP", "slug": "ecp", "version": "0.1.0", "plugins": ["expo-location", "expo-notifications"] } }
+{
+  "expo": {
+    "name": "ECP",
+    "slug": "ecp",
+    "version": "0.1.0",
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "ECP uses your location to show your position during an emergency response.",
+          "locationAlwaysAndWhenInUsePermission": "ECP uses your location during an active emergency assignment, including when the app is in the background.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      "expo-notifications"
+    ],
+    "android": {
+      "package": "com.unarine862.ecp"
+    }
+  }
+}

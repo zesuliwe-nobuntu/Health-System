@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   SafeAreaView,
   ScrollView,
@@ -12,7 +12,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 
-// MOB-06: Allows navigation from the crew dashboard to other screens.
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
@@ -20,7 +19,16 @@ import { AmbulanceStatus } from '@ecp/shared-types';
 import { apiRequest } from '../../services/api/client';
 import { useAuthStore } from '../../store/authStore';
 
-// MOB-06: Define the screens that can be opened from this dashboard.
+// MOB-09: Functions used to collect GPS location in the background.
+import {
+  startBackgroundLocationTracking,
+  stopBackgroundLocationTracking,
+  isBackgroundLocationTracking,
+  getLatestCrewLocation,
+  type SavedCrewLocation,
+} from '../../services/location/backgroundLocationService';
+
+// Screens available from the crew dashboard.
 type CrewNavigationParamList = {
   CaseDetails: undefined;
   ClinicalObservations: undefined;
@@ -32,6 +40,7 @@ type CrewNavigationParamList = {
 type CrewNavigation =
   NativeStackNavigationProp<CrewNavigationParamList>;
 
+// Reasons a crew member can report a delay.
 const DELAY_REASONS = [
   'Heavy traffic',
   'Road closure',
@@ -42,8 +51,13 @@ const DELAY_REASONS = [
   'Other',
 ];
 
+// Stores the assignment accepted by the crew member.
+type ActiveAssignment = {
+  caseId: string;
+  assignmentId: string;
+};
+
 export default function CrewHomeScreen() {
-  // MOB-06: Navigation hook for opening the new crew screens.
   const navigation = useNavigation<CrewNavigation>();
 
   const accessToken = useAuthStore((state) => state.accessToken);
@@ -67,14 +81,109 @@ export default function CrewHomeScreen() {
   const [restockingConfirmed, setRestockingConfirmed] =
     useState(false);
 
+  // MOB-09: Keeps the accepted assignment available during this screen session.
+  const [activeAssignment, setActiveAssignment] =
+    useState<ActiveAssignment | null>(null);
+
+  // MOB-09: Reflects whether the device's background GPS task is running.
+  const [gpsTracking, setGpsTracking] = useState(false);
+
+  // MOB-09: Prevents repeated GPS start/stop operations.
+  const [trackingLoading, setTrackingLoading] = useState(false);
+
+  // MOB-09: Holds the latest GPS location saved by the background task.
+  const [latestLocation, setLatestLocation] =
+    useState<SavedCrewLocation | null>(null);
+
   const isLoggedIn = Boolean(accessToken && user);
 
-  // Sends the crew's acceptance or rejection of an assignment to the API.
+  /**
+   * MOB-09:
+   * Reads the current background task state and latest saved location.
+   *
+   * This only reads local device information. It does not upload
+   * coordinates or claim that the backend has received them.
+   */
+  async function refreshTrackingInformation() {
+    try {
+      const [tracking, location] = await Promise.all([
+        isBackgroundLocationTracking(),
+        getLatestCrewLocation(),
+      ]);
+
+      setGpsTracking(tracking);
+      setLatestLocation(location);
+    } catch (error) {
+      console.error(
+        'Could not refresh GPS tracking information:',
+        error
+      );
+    }
+  }
+
+  /**
+   * MOB-09:
+   * Refreshes the GPS information when the dashboard opens.
+   *
+   * The 15-second refresh keeps the displayed information current
+   * while this screen is open. The operating system controls when
+   * actual background GPS updates are delivered.
+   */
+  useEffect(() => {
+    let mounted = true;
+
+    async function refresh() {
+      try {
+        const [tracking, location] = await Promise.all([
+          isBackgroundLocationTracking(),
+          getLatestCrewLocation(),
+        ]);
+
+        if (mounted) {
+          setGpsTracking(tracking);
+          setLatestLocation(location);
+        }
+      } catch (error) {
+        console.error(
+          'Could not refresh GPS information:',
+          error
+        );
+      }
+    }
+
+    refresh();
+
+    const interval = setInterval(refresh, 15000);
+
+    return () => {
+      mounted = false;
+      clearInterval(interval);
+    };
+  }, []);
+
+  /**
+   * MOB-02 / MOB-09:
+   * Sends an assignment acceptance or rejection to the existing API.
+   *
+   * GPS tracking starts only after the API confirms acceptance.
+   * A GPS permission failure does not undo the accepted assignment.
+   */
   async function respondToAssignment(accept: boolean) {
-    if (!caseId.trim() || !assignmentId.trim()) {
+    const submittedCaseId = caseId.trim();
+    const submittedAssignmentId = assignmentId.trim();
+
+    if (!submittedCaseId || !submittedAssignmentId) {
       Alert.alert(
         'Missing assignment details',
-        'Please enter both the case ID and assignment ID.',
+        'Please enter both the case ID and assignment ID.'
+      );
+      return;
+    }
+
+    if (accept && activeAssignment) {
+      Alert.alert(
+        'Assignment already active',
+        'Please finish your current assignment before accepting another one.'
       );
       return;
     }
@@ -83,7 +192,7 @@ export default function CrewHomeScreen() {
       setResponding(true);
 
       await apiRequest(
-        `/dispatch/cases/${encodeURIComponent(caseId.trim())}/assignments/${encodeURIComponent(assignmentId.trim())}/respond`,
+        `/dispatch/cases/${encodeURIComponent(submittedCaseId)}/assignments/${encodeURIComponent(submittedAssignmentId)}/respond`,
         {
           method: 'POST',
           body: JSON.stringify({
@@ -92,43 +201,159 @@ export default function CrewHomeScreen() {
               ? undefined
               : 'Unable to respond to assignment',
           }),
-        },
-      );
-
-      Alert.alert(
-        accept ? 'Assignment accepted' : 'Assignment declined',
-        accept
-          ? 'You have accepted this assignment.'
-          : 'You have declined this assignment.',
+        }
       );
 
       if (accept) {
+        // Save the confirmed assignment IDs locally.
+        setActiveAssignment({
+          caseId: submittedCaseId,
+          assignmentId: submittedAssignmentId,
+        });
+
+        setCaseId('');
         setAssignmentId('');
+
+        Alert.alert(
+          'Assignment accepted',
+          'The assignment was accepted. GPS tracking will now be started.',
+        );
+
+        // Start GPS after acceptance, not before it.
+        // The helper handles permission errors separately.
+        await handleStartTracking({
+          caseId: submittedCaseId,
+          assignmentId: submittedAssignmentId,
+        });
       } else {
         setCaseId('');
         setAssignmentId('');
+
+        Alert.alert(
+          'Assignment declined',
+          'You have declined this assignment.'
+        );
       }
     } catch (error) {
       Alert.alert(
         'Assignment response failed',
         error instanceof Error
           ? error.message
-          : 'Unable to respond to assignment.',
+          : 'Unable to respond to assignment.'
       );
     } finally {
       setResponding(false);
     }
   }
 
-  // Sends an ambulance status update to the backend.
+  /**
+   * MOB-09:
+   * Starts background GPS collection for a confirmed assignment.
+   *
+   * Location is currently stored locally on the device.
+   * Server upload is a separate integration that needs the backend contract.
+   */
+  async function handleStartTracking(
+    assignment?: ActiveAssignment
+  ) {
+    if (!isLoggedIn) {
+      Alert.alert(
+        'Login required',
+        'Please sign in before starting location tracking.'
+      );
+      return;
+    }
+
+    if (!assignment && !activeAssignment) {
+      Alert.alert(
+        'No active assignment',
+        'Accept an ambulance assignment before starting GPS tracking.'
+      );
+      return;
+    }
+
+    try {
+      setTrackingLoading(true);
+
+      await startBackgroundLocationTracking();
+
+      await refreshTrackingInformation();
+
+      Alert.alert(
+        'GPS tracking started',
+        'Your device is collecting location updates in the background. These updates are not yet being sent to the server.'
+      );
+    } catch (error) {
+      Alert.alert(
+        'Unable to start GPS tracking',
+        error instanceof Error
+          ? error.message
+          : 'Please check your location permissions and try again.'
+      );
+    } finally {
+      setTrackingLoading(false);
+    }
+  }
+
+  /**
+   * MOB-09:
+   * Stops background GPS collection.
+   *
+   * Only use this after the assignment has been completed or
+   * tracking has otherwise been authorised to end.
+   *
+   * Automatic stopping on backend assignment closure still needs
+   * the confirmed assignment lifecycle integration.
+   */
+  async function handleStopTracking() {
+    Alert.alert(
+      'Stop GPS tracking?',
+      'Only stop tracking if the active assignment has ended or you have been instructed to stop.',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Stop tracking',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setTrackingLoading(true);
+
+              await stopBackgroundLocationTracking();
+
+              await refreshTrackingInformation();
+
+              Alert.alert(
+                'GPS tracking stopped',
+                'Background location collection has stopped.'
+              );
+            } catch (error) {
+              Alert.alert(
+                'Unable to stop GPS tracking',
+                error instanceof Error
+                  ? error.message
+                  : 'Please try again.'
+              );
+            } finally {
+              setTrackingLoading(false);
+            }
+          },
+        },
+      ]
+    );
+  }
+
+  // Sends an ambulance status update to the existing backend API.
   async function updateAmbulanceStatus(
     status: AmbulanceStatus,
-    delayReason?: string,
+    delayReason?: string
   ) {
     if (!user?.ambulanceId) {
       Alert.alert(
         'Ambulance unavailable',
-        'Your account is not linked to an ambulance. Please contact your administrator.',
+        'Your account is not linked to an ambulance. Please contact your administrator.'
       );
       return;
     }
@@ -144,7 +369,7 @@ export default function CrewHomeScreen() {
             status,
             delayReason,
           }),
-        },
+        }
       );
 
       setCurrentStatus(status);
@@ -152,14 +377,14 @@ export default function CrewHomeScreen() {
 
       Alert.alert(
         'Status updated',
-        `Ambulance status: ${status}`,
+        `Ambulance status: ${status}`
       );
     } catch (error) {
       Alert.alert(
         'Status update failed',
         error instanceof Error
           ? error.message
-          : 'Unable to update ambulance status.',
+          : 'Unable to update ambulance status.'
       );
     } finally {
       setUpdatingStatus(false);
@@ -171,7 +396,7 @@ export default function CrewHomeScreen() {
     if (!selectedDelay) {
       Alert.alert(
         'Select a reason',
-        'Please select a reason for the delay.',
+        'Please select a reason for the delay.'
       );
       return;
     }
@@ -179,7 +404,7 @@ export default function CrewHomeScreen() {
     if (!currentStatus) {
       Alert.alert(
         'Status required',
-        'Please update your ambulance status before reporting a delay.',
+        'Please update your ambulance status before reporting a delay.'
       );
       return;
     }
@@ -192,7 +417,7 @@ export default function CrewHomeScreen() {
     if (!cleaningConfirmed || !restockingConfirmed) {
       Alert.alert(
         'Readiness confirmation required',
-        'Please confirm that the ambulance has been cleaned and restocked.',
+        'Please confirm that the ambulance has been cleaned and restocked.'
       );
       return;
     }
@@ -211,27 +436,53 @@ export default function CrewHomeScreen() {
             updateAmbulanceStatus(AmbulanceStatus.AVAILABLE);
           },
         },
-      ],
+      ]
     );
   }
 
-  // Confirms that the crew member wants to log out.
+  /**
+   * Logs out only after the crew member confirms.
+   *
+   * We do not silently stop GPS while an assignment is active.
+   * The crew member must end the assignment workflow first.
+   */
   function handleLogout() {
     Alert.alert(
       'Log out',
-      'Are you sure you want to log out?',
+      activeAssignment
+        ? 'You still have an active assignment. Complete the assignment and stop GPS tracking before logging out.'
+        : 'Are you sure you want to log out?',
       [
         {
           text: 'Cancel',
           style: 'cancel',
         },
-        {
-          text: 'Log out',
-          style: 'destructive',
-          onPress: logout,
-        },
-      ],
+        ...(activeAssignment
+          ? []
+          : [
+              {
+                text: 'Log out',
+                style: 'destructive' as const,
+                onPress: async () => {
+                  try {
+                    await stopBackgroundLocationTracking();
+                    logout();
+                  } catch {
+                    Alert.alert(
+                      'Logout unsuccessful',
+                      'We could not confirm that GPS tracking stopped. Please try again.'
+                    );
+                  }
+                },
+              },
+            ]),
+      ]
     );
+  }
+
+  // Formats the saved GPS timestamp for display.
+  function formatLocationTime(timestamp: number): string {
+    return new Date(timestamp).toLocaleString();
   }
 
   return (
@@ -270,7 +521,12 @@ export default function CrewHomeScreen() {
 
         {/* Login status */}
         <View style={styles.statusCard}>
-          <View style={styles.statusIndicator} />
+          <View
+            style={[
+              styles.statusIndicator,
+              !isLoggedIn && styles.offlineIndicator,
+            ]}
+          />
 
           <View style={styles.statusTextContainer}>
             <Text style={styles.cardTitle}>
@@ -347,10 +603,13 @@ export default function CrewHomeScreen() {
             <Pressable
               style={[
                 styles.acceptButton,
-                (!isLoggedIn || responding) && styles.disabledButton,
+                (!isLoggedIn || responding || !!activeAssignment) &&
+                  styles.disabledButton,
               ]}
               onPress={() => respondToAssignment(true)}
-              disabled={!isLoggedIn || responding}
+              disabled={
+                !isLoggedIn || responding || !!activeAssignment
+              }
               accessibilityRole="button"
             >
               {responding ? (
@@ -378,6 +637,170 @@ export default function CrewHomeScreen() {
           </View>
         </View>
 
+        {/* MOB-09: Active assignment and background GPS tracking */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>
+            Live location tracking
+          </Text>
+
+          <View style={styles.trackingCard}>
+            <Text style={styles.trackingHeading}>
+              Active assignment
+            </Text>
+
+            {activeAssignment ? (
+              <>
+                <InfoRow
+                  label="Case ID"
+                  value={activeAssignment.caseId}
+                />
+
+                <InfoRow
+                  label="Assignment ID"
+                  value={activeAssignment.assignmentId}
+                />
+              </>
+            ) : (
+              <Text style={styles.cardDescription}>
+                No assignment has been accepted in this session.
+                Accept an assignment to enable GPS tracking.
+              </Text>
+            )}
+
+            <View style={styles.divider} />
+
+            <View style={styles.trackingStatusRow}>
+              <View
+                style={[
+                  styles.trackingIndicator,
+                  gpsTracking
+                    ? styles.trackingIndicatorActive
+                    : styles.trackingIndicatorInactive,
+                ]}
+              />
+
+              <View style={styles.trackingStatusText}>
+                <Text style={styles.cardTitle}>
+                  Device GPS
+                </Text>
+
+                <Text style={styles.cardDescription}>
+                  {gpsTracking
+                    ? 'Background location collection is active.'
+                    : 'Background location collection is stopped.'}
+                </Text>
+              </View>
+            </View>
+
+            {trackingLoading && (
+              <ActivityIndicator
+                color="#176B57"
+                size="large"
+                style={styles.loader}
+              />
+            )}
+
+            {!gpsTracking ? (
+              <Pressable
+                style={[
+                  styles.startTrackingButton,
+                  (!activeAssignment ||
+                    !isLoggedIn ||
+                    trackingLoading) &&
+                    styles.disabledButton,
+                ]}
+                onPress={() => handleStartTracking()}
+                disabled={
+                  !activeAssignment ||
+                  !isLoggedIn ||
+                  trackingLoading
+                }
+                accessibilityRole="button"
+              >
+                <Text style={styles.actionButtonText}>
+                  Start GPS tracking
+                </Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                style={[
+                  styles.stopTrackingButton,
+                  trackingLoading && styles.disabledButton,
+                ]}
+                onPress={handleStopTracking}
+                disabled={trackingLoading}
+                accessibilityRole="button"
+              >
+                <Text style={styles.actionButtonText}>
+                  Stop GPS tracking
+                </Text>
+              </Pressable>
+            )}
+
+            <View style={styles.divider} />
+
+            <Text style={styles.trackingHeading}>
+              Latest GPS update
+            </Text>
+
+            {latestLocation ? (
+              <>
+                <InfoRow
+                  label="Latitude"
+                  value={latestLocation.latitude.toFixed(6)}
+                />
+
+                <InfoRow
+                  label="Longitude"
+                  value={latestLocation.longitude.toFixed(6)}
+                />
+
+                <InfoRow
+                  label="Accuracy"
+                  value={
+                    latestLocation.accuracy !== null
+                      ? `Approximately ${Math.round(
+                          latestLocation.accuracy
+                        )} metres`
+                      : 'Not available'
+                  }
+                />
+
+                <InfoRow
+                  label="Last update"
+                  value={formatLocationTime(
+                    latestLocation.timestamp
+                  )}
+                />
+              </>
+            ) : (
+              <Text style={styles.cardDescription}>
+                No background GPS update has been saved yet.
+                Your latest location will appear here after the
+                operating system delivers an update.
+              </Text>
+            )}
+
+            <View style={styles.divider} />
+
+            {/* Do not display a false server-connected status. */}
+            <Text style={styles.trackingHeading}>
+              Server connection
+            </Text>
+
+            <Text style={styles.connectionPending}>
+              Not connected
+            </Text>
+
+            <Text style={styles.cardDescription}>
+              Live location upload and Socket.IO case updates
+              still require the backend team's connection details.
+              GPS collection on this device does not mean the
+              server is receiving your location.
+            </Text>
+          </View>
+        </View>
+
         {/* Case brief */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
@@ -402,7 +825,7 @@ export default function CrewHomeScreen() {
           </View>
         </View>
 
-        {/* MOB-06: New navigation section for the five clinical screens */}
+        {/* MOB-06: Case management navigation */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
             Case Management
@@ -412,7 +835,6 @@ export default function CrewHomeScreen() {
             Open the tools needed to manage your assigned emergency case.
           </Text>
 
-          {/* Opens the case details screen */}
           <Pressable
             style={styles.navigationButton}
             onPress={() => navigation.navigate('CaseDetails')}
@@ -423,7 +845,6 @@ export default function CrewHomeScreen() {
             </Text>
           </Pressable>
 
-          {/* Opens the clinical observations screen */}
           <Pressable
             style={styles.navigationButton}
             onPress={() => navigation.navigate('ClinicalObservations')}
@@ -434,7 +855,6 @@ export default function CrewHomeScreen() {
             </Text>
           </Pressable>
 
-          {/* Opens the hospital pre-alert form */}
           <Pressable
             style={styles.navigationButton}
             onPress={() => navigation.navigate('HospitalPreAlert')}
@@ -445,7 +865,6 @@ export default function CrewHomeScreen() {
             </Text>
           </Pressable>
 
-          {/* Opens the pre-alert acknowledgement tracking screen */}
           <Pressable
             style={styles.navigationButton}
             onPress={() => navigation.navigate('PreAlertStatus')}
@@ -456,7 +875,6 @@ export default function CrewHomeScreen() {
             </Text>
           </Pressable>
 
-          {/* Opens the patient handover form */}
           <Pressable
             style={styles.navigationButton}
             onPress={() => navigation.navigate('PatientHandover')}
@@ -468,7 +886,7 @@ export default function CrewHomeScreen() {
           </Pressable>
         </View>
 
-        {/* MOB-05: Existing ambulance status functionality */}
+        {/* MOB-05: Ambulance status functionality */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
             Ambulance status
@@ -793,6 +1211,9 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     backgroundColor: '#16803C',
   },
+  offlineIndicator: {
+    backgroundColor: '#B42318',
+  },
   statusTextContainer: {
     flex: 1,
   },
@@ -912,8 +1333,6 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '800',
   },
-
-  // MOB-06: Styling for the new case management navigation buttons.
   navigationButton: {
     minHeight: 60,
     backgroundColor: '#176B57',
@@ -927,7 +1346,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
   },
-
   delayCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
@@ -1006,5 +1424,59 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: 'center',
     marginTop: 10,
+  },
+
+  // MOB-09: Styles for the background GPS tracking panel.
+  trackingCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    gap: 14,
+  },
+  trackingHeading: {
+    color: '#123047',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  trackingStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  trackingIndicator: {
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+  },
+  trackingIndicatorActive: {
+    backgroundColor: '#16803C',
+  },
+  trackingIndicatorInactive: {
+    backgroundColor: '#B42318',
+  },
+  trackingStatusText: {
+    flex: 1,
+    gap: 4,
+  },
+  startTrackingButton: {
+    minHeight: 62,
+    backgroundColor: '#16803C',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+  },
+  stopTrackingButton: {
+    minHeight: 62,
+    backgroundColor: '#B42318',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+  },
+  connectionPending: {
+    color: '#B42318',
+    fontSize: 15,
+    fontWeight: '800',
   },
 });
