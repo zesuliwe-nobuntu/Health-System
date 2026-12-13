@@ -14,8 +14,11 @@ import { CommonModule } from './common/common.module';
 import { IdempotencyMiddleware } from './common/idempotency.middleware';
 import { HealthController } from './health.controller';
 @Module({
-   imports: [PrismaModule, RedisModule, RealtimeModule, AuditModule, NotificationsModule,
-    AuthModule, UsersModule, EmergencyModule, DispatchModule, LocationModule, HospitalModule, CommonModule],
+  imports: [
+    PrismaModule, RedisModule, RealtimeModule, AuditModule, NotificationsModule,
+    AuthModule, UsersModule, EmergencyModule, DispatchModule, LocationModule,
+    HospitalModule, CommonModule,
+  ],
   controllers: [HealthController],
 })
 export class AppModule {

@@ -1,4 +1,4 @@
-﻿import { Injectable, Logger } from '@nestjs/common';
+﻿import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { URL } from 'url';
@@ -21,7 +21,7 @@ function buildConnection(maxRetries: number | null) {
 }
 
 @Injectable()
-export class EscalationService {
+export class EscalationService implements OnModuleDestroy {
   private readonly logger = new Logger(EscalationService.name);
   private queue: Queue;
 
@@ -61,5 +61,9 @@ export class EscalationService {
 
   async acknowledgePreAlert(caseId: string) {
     await this.queue.remove(`HOSPITAL_PREALERT:${caseId}`).catch(() => undefined);
+  }
+
+  async onModuleDestroy() {
+    await this.queue.close();
   }
 }

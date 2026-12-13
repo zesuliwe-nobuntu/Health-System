@@ -1,6 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BedReadiness } from '@ecp/shared-types';
-import { IsArray, IsBoolean, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MinLength,
+} from 'class-validator';
 
 export class CreateHospitalDto {
   @ApiProperty({ example: 'Groote Schuur Hospital' })
@@ -87,4 +95,43 @@ export class UpdateBedDto {
   @IsOptional()
   @IsString()
   responsiblePerson?: string;
+}
+
+export class BedReadinessDto {
+  @ApiProperty({
+    enum: BedReadiness,
+    description: 'Must follow the allowed sequence: UNAVAILABLE → REQUESTED → ALLOCATED → PREPARING → READY',
+  })
+  @IsIn(Object.values(BedReadiness))
+  @IsNotEmpty()
+  readiness!: BedReadiness;
+}
+
+export class AckPreAlertDto {
+  @ApiProperty({ example: 'Dr Mokoena' })
+  @IsString()
+  @IsNotEmpty()
+  receivingClinician!: string;
+
+  @ApiPropertyOptional({ example: 'bed-id-here', description: 'ID of the allocated bed/space' })
+  @IsOptional()
+  @IsString()
+  bedId?: string;
+}
+
+export class RecordHandoverDto {
+  @ApiProperty({ example: 'Dr Mokoena' })
+  @IsString()
+  @IsNotEmpty()
+  receivingClinician!: string;
+
+  @ApiPropertyOptional({ example: 'CT scan pending' })
+  @IsOptional()
+  @IsString()
+  unresolvedIssues?: string;
+
+  @ApiPropertyOptional({ example: 'Trauma ICU' })
+  @IsOptional()
+  @IsString()
+  nextResponsibleTeam?: string;
 }

@@ -305,13 +305,52 @@ export class HospitalService {
   }
 
   async preAlert(caseId: string, dto: PreAlertDto, actor: { id: string; role: string }) {
-    // Resolve the duty coordinator for the receiving hospital to use as the escalation owner
+    // Guard: prevent duplicate pending pre-alerts for the same case
+    const existing = await this.prisma.preAlert.findFirst({
+      where: { caseId, status: 'PENDING' },
+    });
+    if (existing) {
+      throw new BadRequestException({
+        code: 'PREALERT_ALREADY_PENDING',
+        message: 'A pending pre-alert already exists for this case',
+      });
+    }
+
+    // Resolve the duty coordinator for the receiving hospital as the escalation owner
     const dutyCoordinator = await this.prisma.user.findFirst({
       where: { hospitalId: dto.hospitalId, role: 'DUTY_COORDINATOR', active: true },
       select: { id: true },
     });
-    const p = await this.prisma.preAlert.create({ data: { caseId, hospitalId: dto.hospitalId, requiredService: dto.requiredService, clinicalSummary: dto.clinicalSummary, priority: dto.priority, etaMinutes: dto.etaMinutes } });
-    await this.prisma.emergencyCase.update({ where: { id: caseId }, data: { hospitalId: dto.hospitalId, events: { create: { type: 'PREALERT_SENT', authorId: actor.id, eventTime: new Date(), payload: { hospitalId: dto.hospitalId } } } } });
+
+    // Atomic: pre-alert row + case event + hospitalId update in one transaction
+    const p = await this.prisma.$transaction(async (tx) => {
+      const alert = await tx.preAlert.create({
+        data: {
+          caseId,
+          hospitalId: dto.hospitalId,
+          requiredService: dto.requiredService,
+          clinicalSummary: dto.clinicalSummary,
+          priority: dto.priority,
+          etaMinutes: dto.etaMinutes,
+        },
+      });
+      await tx.emergencyCase.update({
+        where: { id: caseId },
+        data: {
+          hospitalId: dto.hospitalId,
+          events: {
+            create: {
+              type: 'PREALERT_SENT',
+              authorId: actor.id,
+              eventTime: new Date(),
+              payload: { hospitalId: dto.hospitalId, preAlertId: alert.id },
+            },
+          },
+        },
+      });
+      return alert;
+    });
+
     this.realtime.emitToRoom('hospital:' + dto.hospitalId, 'prealert.created', p);
     await this.escalation.createAlert({ caseId, ownerId: dutyCoordinator?.id ?? null, kind: 'HOSPITAL_PREALERT' });
     return p;

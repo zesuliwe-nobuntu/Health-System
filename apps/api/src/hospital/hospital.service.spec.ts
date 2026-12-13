@@ -36,6 +36,7 @@ describe('HospitalService (BE-HOSP-01)', () => {
       },
       preAlert: {
         findUnique: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -49,6 +50,10 @@ describe('HospitalService (BE-HOSP-01)', () => {
       user: {
         findFirst: jest.fn(),
       },
+      $transaction: jest.fn().mockImplementation(async (fn: any) => {
+        // Execute the transaction callback with the mock prisma context
+        return fn(prisma);
+      }),
     };
     audit = { record: jest.fn().mockResolvedValue(undefined) };
     realtime = { emitToRoom: jest.fn(), emitToCase: jest.fn() };
@@ -197,6 +202,7 @@ describe('HospitalService (BE-HOSP-01)', () => {
 
   // ── Issue 3: pre-alert uses duty coordinator as escalation owner ──────────
   it('sends pre-alert escalation with the hospital duty coordinator as owner', async () => {
+    prisma.preAlert.findFirst = jest.fn().mockResolvedValue(null);
     prisma.user.findFirst = jest.fn().mockResolvedValue({ id: 'dc-1' });
     prisma.preAlert.create.mockResolvedValue({ id: 'pa1', caseId: 'c1', hospitalId: 'h1' });
     prisma.emergencyCase.update.mockResolvedValue({});
@@ -207,6 +213,7 @@ describe('HospitalService (BE-HOSP-01)', () => {
   });
 
   it('sends pre-alert escalation with null owner when no duty coordinator found', async () => {
+    prisma.preAlert.findFirst = jest.fn().mockResolvedValue(null);
     prisma.user.findFirst = jest.fn().mockResolvedValue(null);
     prisma.preAlert.create.mockResolvedValue({ id: 'pa1', caseId: 'c1', hospitalId: 'h1' });
     prisma.emergencyCase.update.mockResolvedValue({});
@@ -214,5 +221,12 @@ describe('HospitalService (BE-HOSP-01)', () => {
     expect(escalation.createAlert).toHaveBeenCalledWith(
       expect.objectContaining({ ownerId: null, kind: 'HOSPITAL_PREALERT' }),
     );
+  });
+
+  it('rejects a duplicate pre-alert when one is already PENDING for the case', async () => {
+    prisma.preAlert.findFirst = jest.fn().mockResolvedValue({ id: 'pa-existing', status: 'PENDING' });
+    await expect(
+      service.preAlert('c1', { hospitalId: 'h1', requiredService: 'TRAUMA', clinicalSummary: 'head injury', priority: 'P1' as any }, actor),
+    ).rejects.toThrow(BadRequestException);
   });
 });

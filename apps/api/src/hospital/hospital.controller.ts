@@ -4,20 +4,18 @@ import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger'
 import { HospitalService } from './hospital.service';
 import { Roles } from '../common/auth.decorators';
 import { RolesGuard } from '../common/roles.guard';
-import { BedReadiness, PreAlertDto, Role } from '@ecp/shared-types';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { PreAlertDto, Role } from '@ecp/shared-types';
 import {
+  AckPreAlertDto,
+  BedReadinessDto,
   CreateBedDto,
   CreateHospitalDto,
   CreateWardDto,
+  RecordHandoverDto,
   UpdateBedDto,
   UpdateHospitalDto,
   UpdateWardDto,
 } from './dto/hospital.dto';
-
-class BedDto { @IsIn(Object.values(BedReadiness)) readiness!: BedReadiness; }
-class AckDto { @IsString() receivingClinician!: string; @IsOptional() @IsString() bedId?: string; }
-class HandoverDto { @IsString() receivingClinician!: string; @IsOptional() @IsString() unresolvedIssues?: string; @IsOptional() @IsString() nextResponsibleTeam?: string; }
 
 @ApiTags('Hospital')
 @ApiBearerAuth()
@@ -118,29 +116,40 @@ export class HospitalController {
   @Post('beds/:id/readiness')
   @Roles(Role.HOSPITAL_RECEPTION, Role.CLINICIAN, Role.WARD_MANAGER, Role.DUTY_COORDINATOR)
   @ApiOperation({ summary: 'Set bed readiness (must follow allowed transition sequence)' })
-  bed(@Param('id') id: string, @Body() dto: BedDto, @Req() req: any) { return this.service.setBedReadiness(id, dto.readiness, req.user); }
+  setBedReadiness(@Param('id') id: string, @Body() dto: BedReadinessDto, @Req() req: any) {
+    return this.service.setBedReadiness(id, dto.readiness, req.user);
+  }
 
   @Get('prealerts/:id')
+  @Roles(Role.HOSPITAL_RECEPTION, Role.CLINICIAN, Role.DUTY_COORDINATOR, Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR)
   @ApiOperation({ summary: 'Get a single pre-alert by ID' })
   getPreAlert(@Param('id') id: string) { return this.service.getPreAlert(id); }
 
   @Post('cases/:caseId/prealert')
   @Roles(Role.AMBULANCE_CREW)
   @ApiOperation({ summary: 'Send a structured pre-alert to the receiving hospital (Crew only)' })
-  preAlert(@Param('caseId') caseId: string, @Body() dto: PreAlertDto, @Req() req: any) { return this.service.preAlert(caseId, dto, req.user); }
+  preAlert(@Param('caseId') caseId: string, @Body() dto: PreAlertDto, @Req() req: any) {
+    return this.service.preAlert(caseId, dto, req.user);
+  }
 
   @Post('prealerts/:id/acknowledge')
   @Roles(Role.HOSPITAL_RECEPTION, Role.CLINICIAN, Role.DUTY_COORDINATOR)
   @ApiOperation({ summary: 'Acknowledge a pre-alert, name the receiving clinician and allocate a bed' })
-  ack(@Param('id') id: string, @Body() dto: AckDto, @Req() req: any) { return this.service.acknowledgePreAlert(id, dto, req.user); }
+  ack(@Param('id') id: string, @Body() dto: AckPreAlertDto, @Req() req: any) {
+    return this.service.acknowledgePreAlert(id, dto, req.user);
+  }
 
   @Post('cases/:caseId/arrival')
   @Roles(Role.HOSPITAL_RECEPTION, Role.CLINICIAN)
   @ApiOperation({ summary: 'Record ambulance arrival at hospital (case must be TRANSPORTING)' })
-  arrival(@Param('caseId') caseId: string, @Req() req: any) { return this.service.recordArrival(caseId, req.user); }
+  arrival(@Param('caseId') caseId: string, @Req() req: any) {
+    return this.service.recordArrival(caseId, req.user);
+  }
 
   @Post('cases/:caseId/handover')
   @Roles(Role.CLINICIAN, Role.DUTY_COORDINATOR)
   @ApiOperation({ summary: 'Record clinical handover — separate event from arrival' })
-  handover(@Param('caseId') caseId: string, @Body() dto: HandoverDto, @Req() req: any) { return this.service.recordHandover(caseId, dto, req.user); }
+  handover(@Param('caseId') caseId: string, @Body() dto: RecordHandoverDto, @Req() req: any) {
+    return this.service.recordHandover(caseId, dto, req.user);
+  }
 }
