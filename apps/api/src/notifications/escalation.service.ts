@@ -1,34 +1,20 @@
-﻿import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Queue } from 'bullmq';
-import Redis from 'ioredis';
-import { URL } from 'url';
+import { buildBullConnection } from './redis.util';
 
 const TIMEOUT_SECONDS = Number(process.env.ACK_TIMEOUT_SECONDS ?? 120);
 
-function buildConnection(maxRetries: number | null) {
-  const raw = process.env.REDIS_URL ?? 'redis://localhost:6379';
-  if (raw.startsWith('rediss://')) {
-    const u = new URL(raw);
-    return new Redis({
-      host: u.hostname,
-      port: Number(u.port) || 6379,
-      password: u.password || undefined,
-      tls: {},
-      maxRetriesPerRequest: maxRetries,
-    });
-  }
-  return new Redis(raw, { maxRetriesPerRequest: maxRetries });
-}
-
+/** Schedules and cancels delayed BullMQ escalation checks for unacknowledged alerts. */
 @Injectable()
 export class EscalationService implements OnModuleDestroy {
   private readonly logger = new Logger(EscalationService.name);
   private queue: Queue;
 
   constructor() {
-    this.queue = new Queue('ack-escalation', { connection: buildConnection(null) });
+    this.queue = new Queue('ack-escalation', { connection: buildBullConnection(null) });
   }
 
+  /** Queues an escalation job that fires if the assignment or pre-alert is not acknowledged in time. */
   async createAlert(params: {
     caseId: string;
     assignmentId?: string;
@@ -36,37 +22,17 @@ export class EscalationService implements OnModuleDestroy {
     ownerId: string | null;
     kind: 'CREW_ASSIGNMENT' | 'HOSPITAL_PREALERT';
   }) {
-<<<<<<< HEAD
     try {
-      const job = await this.queue.add(
-        'escalate',
-        { ...params },
-        {
-          delay: TIMEOUT_SECONDS * 1000,
-          jobId: `${params.kind}:${params.assignmentId ?? params.caseId}`,
-          removeOnComplete: true,
-        },
-      );
-      return job.id;
-    } catch (err) {
-      // Escalation timer failure must never roll back a committed case action.
-      this.logger.error(
-        `createAlert failed for ${params.kind}:${params.assignmentId ?? params.caseId} — ${(err as Error).message}`,
-      );
-      return null;
-    }
-=======
-    const job = await this.queue.add(
-      'escalate',
-      { ...params },
-      {
+      const job = await this.queue.add('escalate', { ...params }, {
         delay: TIMEOUT_SECONDS * 1000,
         jobId: `${params.kind}-${params.assignmentId ?? params.preAlertId ?? params.caseId}`,
         removeOnComplete: true,
-      },
-    );
-    return job.id;
->>>>>>> origin/main
+      });
+      return job.id;
+    } catch (err) {
+      this.logger.error(`createAlert failed for ${params.kind}: ${(err as Error).message}`);
+      return null;
+    }
   }
 
   async acknowledge(assignmentId: string) {
@@ -75,10 +41,6 @@ export class EscalationService implements OnModuleDestroy {
 
   async acknowledgePreAlert(preAlertId: string) {
     await this.queue.remove(`HOSPITAL_PREALERT-${preAlertId}`).catch(() => undefined);
-  }
-
-  async acknowledgePreAlert(caseId: string) {
-    await this.queue.remove(`HOSPITAL_PREALERT:${caseId}`).catch(() => undefined);
   }
 
   async onModuleDestroy() {
