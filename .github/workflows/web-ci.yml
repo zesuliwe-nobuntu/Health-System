@@ -33,7 +33,7 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Install workspace dependencies
-        run: npm install --workspaces --include-workspace-root && npm dedupe
+        run: npm install --workspaces --include-workspace-root --legacy-peer-deps && npm dedupe --legacy-peer-deps
 
       - name: Build shared type definitions
         run: npm run build -w packages/shared-types
