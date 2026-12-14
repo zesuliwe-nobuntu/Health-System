@@ -5,11 +5,8 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json"
-<<<<<<< HEAD
-=======
   },
   "devDependencies": {
     "typescript": "~6.0.3"
->>>>>>> origin/main
   }
 }

@@ -9,9 +9,7 @@ dist/
 .agents/
 skills-lock.json
 *.log
-<<<<<<< HEAD
-.expo/
-=======
+
 # Expo
 .expo/
 
@@ -25,4 +23,3 @@ apps/api/check-db-state.ts
 apps/api/check-db-state.js
 apps/api/server.log
 apps/api/*.txt
->>>>>>> origin/main
