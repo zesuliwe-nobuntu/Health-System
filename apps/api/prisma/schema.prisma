@@ -76,6 +76,13 @@ enum AlertStatus {
   FAILED
 }
 
+enum CareTaskStatus {
+  DUE
+  COMPLETED
+  OVERDUE
+  DEFERRED
+}
+
 model User {
   id               String            @id @default(cuid())
   email            String            @unique
@@ -140,6 +147,7 @@ model EmergencyCase {
   assignments         DispatchAssignment[]
   preAlerts           PreAlert[]
   locations           LocationPing[]
+  careTasks           CareTask[]
 }
 
 model CaseEvent {
@@ -207,6 +215,7 @@ model Ward {
   hospital   Hospital @relation(fields: [hospitalId], references: [id])
   name       String
   beds       Bed[]
+  careTasks  CareTask[]
 }
 
 model Bed {
@@ -289,4 +298,42 @@ model MfaRecoveryCode {
 model CaseCounter {
   region String @id
   value  Int    @default(0)
+}
+
+// ── BE-HOSP-05: Patient-care task APIs ──────────────────────────────────────
+
+model CareTask {
+  id               String         @id @default(cuid())
+  // Link to the hospital encounter (emergency case at the hospital)
+  caseId           String?
+  case             EmergencyCase? @relation(fields: [caseId], references: [id])
+  wardId           String
+  ward             Ward           @relation(fields: [wardId], references: [id])
+  // What kind of task
+  taskType         String         // ASSESSMENT, REVIEW, OBSERVATION, MEDICATION, PROCEDURE
+  description      String
+  // Who is responsible
+  assigneeId       String         // userId of responsible clinician/nurse
+  authorId         String         // userId who created the task
+  // Timing
+  dueAt            DateTime
+  status           CareTaskStatus @default(DUE)
+  // Completion / deferral
+  outcome          String?        // Free-text result when COMPLETED
+  deferralReason   String?        // Required when DEFERRED
+  completedAt      DateTime?
+  deferredAt       DateTime?
+  // Missing-record flag — flagged for review, not treated as proof of no care
+  flaggedForReview Boolean        @default(false)
+  flagNote         String?
+  // Timestamps (event time vs upload time, per proposal)
+  eventTime        DateTime       @default(now())
+  uploadTime       DateTime       @default(now())
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([wardId, status])
+  @@index([caseId])
+  @@index([assigneeId])
+  @@index([dueAt, status])
 }
