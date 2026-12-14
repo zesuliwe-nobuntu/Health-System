@@ -32,9 +32,11 @@ export class EscalationService implements OnModuleDestroy {
   async createAlert(params: {
     caseId: string;
     assignmentId?: string;
+    preAlertId?: string;
     ownerId: string | null;
     kind: 'CREW_ASSIGNMENT' | 'HOSPITAL_PREALERT';
   }) {
+<<<<<<< HEAD
     try {
       const job = await this.queue.add(
         'escalate',
@@ -53,10 +55,26 @@ export class EscalationService implements OnModuleDestroy {
       );
       return null;
     }
+=======
+    const job = await this.queue.add(
+      'escalate',
+      { ...params },
+      {
+        delay: TIMEOUT_SECONDS * 1000,
+        jobId: `${params.kind}-${params.assignmentId ?? params.preAlertId ?? params.caseId}`,
+        removeOnComplete: true,
+      },
+    );
+    return job.id;
+>>>>>>> origin/main
   }
 
   async acknowledge(assignmentId: string) {
-    await this.queue.remove(`CREW_ASSIGNMENT:${assignmentId}`).catch(() => undefined);
+    await this.queue.remove(`CREW_ASSIGNMENT-${assignmentId}`).catch(() => undefined);
+  }
+
+  async acknowledgePreAlert(preAlertId: string) {
+    await this.queue.remove(`HOSPITAL_PREALERT-${preAlertId}`).catch(() => undefined);
   }
 
   async acknowledgePreAlert(caseId: string) {

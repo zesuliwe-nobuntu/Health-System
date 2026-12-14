@@ -48,7 +48,12 @@ export class NotificationsProcessor implements OnModuleInit, OnModuleDestroy {
             });
             await this.prisma.ambulance.update({
               where: { id: a.ambulanceId },
-              data: { status: 'AVAILABLE' },
+              data: {
+                status: 'CLEANING',
+                cleaningCompleted: false,
+                restockingCompleted: false,
+                readinessConfirmed: false,
+              },
             });
             await this.prisma.emergencyCase.update({
               where: { id: caseId },
