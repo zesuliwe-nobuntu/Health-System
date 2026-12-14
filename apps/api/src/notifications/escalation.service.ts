@@ -1,4 +1,4 @@
-﻿import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import { buildBullConnection } from './redis.util';
 
@@ -6,7 +6,8 @@ const TIMEOUT_SECONDS = Number(process.env.ACK_TIMEOUT_SECONDS ?? 120);
 
 /** Schedules and cancels delayed BullMQ escalation checks for unacknowledged alerts. */
 @Injectable()
-export class EscalationService {
+export class EscalationService implements OnModuleDestroy {
+  private readonly logger = new Logger(EscalationService.name);
   private queue: Queue;
 
   constructor() {
@@ -21,25 +22,28 @@ export class EscalationService {
     ownerId: string | null;
     kind: 'CREW_ASSIGNMENT' | 'HOSPITAL_PREALERT';
   }) {
-    const job = await this.queue.add(
-      'escalate',
-      { ...params },
-      {
+    try {
+      const job = await this.queue.add('escalate', { ...params }, {
         delay: TIMEOUT_SECONDS * 1000,
         jobId: `${params.kind}-${params.assignmentId ?? params.preAlertId ?? params.caseId}`,
         removeOnComplete: true,
-      },
-    );
-    return job.id;
+      });
+      return job.id;
+    } catch (err) {
+      this.logger.error(`createAlert failed for ${params.kind}: ${(err as Error).message}`);
+      return null;
+    }
   }
 
-  /** Cancels pending escalation when an ambulance crew acknowledges an assignment. */
   async acknowledge(assignmentId: string) {
     await this.queue.remove(`CREW_ASSIGNMENT-${assignmentId}`).catch(() => undefined);
   }
 
-  /** Cancels pending escalation when a hospital acknowledges a pre-alert. */
   async acknowledgePreAlert(preAlertId: string) {
     await this.queue.remove(`HOSPITAL_PREALERT-${preAlertId}`).catch(() => undefined);
+  }
+
+  async onModuleDestroy() {
+    await this.queue.close();
   }
 }
