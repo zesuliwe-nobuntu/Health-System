@@ -15,12 +15,15 @@ import {
 
 import ErrorBoundary from '../components/ErrorBoundary';
 import PatientHomeScreen from '../screens/patient/PatientHomeScreen';
+import PatientProfileScreen from '../screens/patient/PatientProfileScreen';
+import { patientTheme } from '../screens/patient/patientTheme';
 import CrewLoginScreen from '../screens/auth/CrewLoginScreen';
 import CrewHomeScreen from '../screens/crew/CrewHomeScreen';
 
 type RootStackParamList = {
   Home: undefined;
   PatientHome: undefined;
+  PatientProfile: undefined;
   CrewLogin: undefined;
   CrewHome: undefined;
 };
@@ -55,7 +58,16 @@ export default function AppNavigator() {
   return (
     <ErrorBoundary>
       <NavigationContainer>
-        <Stack.Navigator initialRouteName="Home">
+        <Stack.Navigator
+          initialRouteName="Home"
+          screenOptions={{
+            headerStyle: { backgroundColor: patientTheme.navy },
+            headerTintColor: patientTheme.surface,
+            headerTitleStyle: { fontWeight: '700' },
+            headerShadowVisible: false,
+            contentStyle: { backgroundColor: patientTheme.background },
+          }}
+        >
           <Stack.Screen
             name="Home"
             component={HomeScreen}
@@ -66,6 +78,12 @@ export default function AppNavigator() {
             name="PatientHome"
             component={PatientHomeScreen}
             options={{ title: 'Patient' }}
+          />
+
+          <Stack.Screen
+            name="PatientProfile"
+            component={PatientProfileScreen}
+            options={{ title: 'Optional Medical Profile' }}
           />
 
           <Stack.Screen
