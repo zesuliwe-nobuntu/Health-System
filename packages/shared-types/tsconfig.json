@@ -1,3 +1,4 @@
+ feature/BE-HOSP-06-prealert-acknowledgement
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
@@ -8,3 +9,5 @@
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist", "test", "**/*.spec.ts"]
 }
+﻿{ "extends": "../../tsconfig.base.json", "compilerOptions": { "outDir": "dist", "rootDir": "src", "moduleResolution": "bundler" }, "include": ["src"] }
+

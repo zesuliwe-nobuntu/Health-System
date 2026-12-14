@@ -9,3 +9,16 @@ dist/
 .agents/
 skills-lock.json
 *.log
+# Expo
+.expo/
+
+# E2E test artifacts
+apps/api/e2e-results.txt
+apps/api/e2e-test.ps1
+apps/api/test-assign.ps1
+apps/api/reset-ambulances.js
+apps/api/query-db.js
+apps/api/check-db-state.ts
+apps/api/check-db-state.js
+apps/api/server.log
+apps/api/*.txt
