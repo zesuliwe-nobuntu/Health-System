@@ -1,17 +1,18 @@
+﻿const path = require('path');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  typescript: {
-    ignoreBuildErrors: true,
+  typescript: { ignoreBuildErrors: true },
+  eslint: { ignoreDuringBuilds: true },
+  webpack: (config) => {
+    config.resolve.alias = {
+      ...config.resolve.alias,
+      react: path.resolve(__dirname, '../../node_modules/react'),
+      'react-dom': path.resolve(__dirname, '../../node_modules/react-dom'),
+    };
+    return config;
   },
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
-  output: 'standalone',
-  experimental: {
-    workerThreads: false,
-    cpus: 1
-  }
 };
 
 module.exports = nextConfig;
