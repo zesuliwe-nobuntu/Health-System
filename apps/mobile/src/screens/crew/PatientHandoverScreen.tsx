@@ -20,7 +20,7 @@ export default function PatientHandoverScreen() {
     if (!receivingClinician.trim()) {
       Alert.alert(
         'Required information',
-        'Please enter the receiving clinician’s name.',
+        "Please enter the receiving clinician's name.",
       );
       return;
     }

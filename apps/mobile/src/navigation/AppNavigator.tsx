@@ -224,6 +224,7 @@ export default function AppNavigator() {
       responseSubscription.remove();
       unsubscribeAuth();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (

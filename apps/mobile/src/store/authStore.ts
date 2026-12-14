@@ -1,5 +1,6 @@
 
 import { create } from 'zustand';
+import { deleteToken, deleteRefreshToken } from '../services/api/tokenStorage';
 
 type AuthUser = {
   id: string;
@@ -17,7 +18,7 @@ type AuthState = {
   isAuthenticated: boolean;
 
   setAuth: (accessToken: string, user: AuthUser) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 };
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -34,11 +35,14 @@ export const useAuthStore = create<AuthState>((set) => ({
       isAuthenticated: true,
     }),
 
-  logout: () =>
+  logout: async () => {
+    await deleteToken();
+    await deleteRefreshToken();
     set({
       accessToken: null,
       user: null,
       role: null,
       isAuthenticated: false,
-    }),
+    });
+  },
 }));

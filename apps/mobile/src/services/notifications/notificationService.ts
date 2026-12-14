@@ -1,5 +1,6 @@
 
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 
@@ -61,7 +62,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('default', {
       name: 'Emergency alerts',
-      importance: Notifications.AndroidImportance.MAX,
+      importance: AndroidImportance.MAX,
       vibrationPattern: [0, 500, 250, 500],
       sound: 'default',
       enableVibrate: true,

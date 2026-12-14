@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   SafeAreaView,
   ScrollView,
@@ -60,6 +60,11 @@ type CaseDetails = {
   }[];
 };
 
+// Sne's backend uses a global response envelope.
+type ApiEnvelope<T> = {
+  data: T;
+};
+
 export default function CaseDetailsScreen({
   route,
 }: CaseDetailsScreenProps) {
@@ -82,9 +87,14 @@ export default function CaseDetailsScreen({
     'Getting your current location...'
   );
 
-  // Load case information using the supplied or manually entered ID.
-  async function loadCaseDetails(requestedCaseId?: string) {
-    const idToLoad = (requestedCaseId ?? caseId).trim();
+  /**
+   * Loads case information from the backend.
+   *
+   * The case ID is passed as an argument so this function does not
+   * depend on changing input state.
+   */
+  const loadCaseDetails = useCallback(async (requestedCaseId: string) => {
+    const idToLoad = requestedCaseId.trim();
 
     if (!idToLoad) {
       Alert.alert('Missing case ID', 'Please enter a case ID.');
@@ -94,12 +104,16 @@ export default function CaseDetailsScreen({
     try {
       setLoading(true);
       setCaseDetails(null);
+      setCaseId(idToLoad);
 
-      const result = await apiRequest<CaseDetails>(
+      // The backend returns { data: caseDetails } because of
+      // its global EnvelopeInterceptor.
+      const response = await apiRequest<ApiEnvelope<CaseDetails>>(
         `/emergency/cases/${encodeURIComponent(idToLoad)}`
       );
 
-      setCaseDetails(result);
+      // Store the actual case rather than the outer response wrapper.
+      setCaseDetails(response.data);
     } catch (error) {
       Alert.alert(
         'Unable to load case',
@@ -110,19 +124,16 @@ export default function CaseDetailsScreen({
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  // MOB-07: Automatically load the correct case when opened
-  // using a push notification containing a caseId.
+  // MOB-07: Automatically load a case when opened from a notification.
   useEffect(() => {
     if (incomingCaseId) {
-      setCaseId(incomingCaseId);
-      void loadCaseDetails(incomingCaseId);
+      setTimeout(() => { void loadCaseDetails(incomingCaseId); }, 0);
     }
-  }, [incomingCaseId]);
+  }, [incomingCaseId, loadCaseDetails]);
 
-  // MOB-08: Request foreground location permission and retrieve
-  // the crew member's current GPS position once when this screen opens.
+  // MOB-08: Retrieve the crew member's current GPS position.
   useEffect(() => {
     let isMounted = true;
 
@@ -131,7 +142,6 @@ export default function CaseDetailsScreen({
         const permission =
           await Location.requestForegroundPermissionsAsync();
 
-        // Do not continue if the user denies location permission.
         if (!permission.granted) {
           if (isMounted) {
             setLocationMessage(
@@ -142,15 +152,15 @@ export default function CaseDetailsScreen({
           return;
         }
 
-        // Retrieve the device's current position.
         const position = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.Balanced,
         });
 
-        // Only update state if the screen is still mounted.
         if (isMounted) {
           setCrewLocation(position.coords);
-          setLocationMessage('Your current location is available.');
+          setLocationMessage(
+            'Your current location is available.'
+          );
         }
       } catch {
         if (isMounted) {
@@ -164,21 +174,19 @@ export default function CaseDetailsScreen({
 
     void getCrewLocation();
 
-    // Prevent state updates if the user leaves this screen.
     return () => {
       isMounted = false;
     };
   }, []);
 
-  // MOB-08: Check that the backend supplied valid patient coordinates.
+  // MOB-08: Check whether valid patient GPS coordinates exist.
   const hasPatientLocation =
     typeof caseDetails?.latitude === 'number' &&
     Number.isFinite(caseDetails.latitude) &&
     typeof caseDetails?.longitude === 'number' &&
     Number.isFinite(caseDetails.longitude);
 
-  // MOB-08: Calculate a map region that can show both the patient
-  // and the crew member when both coordinate sets are available.
+  // MOB-08: Calculate a map region showing the patient and crew.
   const mapRegion = hasPatientLocation
     ? {
         latitude: crewLocation
@@ -207,9 +215,8 @@ export default function CaseDetailsScreen({
     : undefined;
 
   // MOB-08: Open Google Maps with driving directions to the patient.
-  // Navigation and road ETA are handled by Google Maps itself.
   async function openGoogleMaps() {
-    if (!hasPatientLocation) {
+    if (!hasPatientLocation || !caseDetails) {
       Alert.alert(
         'Location unavailable',
         "The patient's GPS coordinates are not available."
@@ -218,12 +225,12 @@ export default function CaseDetailsScreen({
     }
 
     const destination =
-      `${caseDetails!.latitude},${caseDetails!.longitude}`;
+      `${caseDetails.latitude},${caseDetails.longitude}`;
 
     const mapsUrl =
-      `https://www.google.com/maps/dir/?api=1` +
+      'https://www.google.com/maps/dir/?api=1' +
       `&destination=${encodeURIComponent(destination)}` +
-      `&travelmode=driving`;
+      '&travelmode=driving';
 
     try {
       await Linking.openURL(mapsUrl);
@@ -256,7 +263,7 @@ export default function CaseDetailsScreen({
 
         <Pressable
           style={styles.button}
-          onPress={() => loadCaseDetails()}
+          onPress={() => void loadCaseDetails(caseId)}
           disabled={loading}
         >
           {loading ? (
@@ -307,7 +314,7 @@ export default function CaseDetailsScreen({
               value={caseDetails.longitude?.toString()}
             />
 
-            {/* MOB-08: Display the patient and crew positions on a map. */}
+            {/* MOB-08: Display patient and crew positions on a map. */}
             <Text style={styles.cardTitle}>
               Emergency Location Map
             </Text>
@@ -321,7 +328,7 @@ export default function CaseDetailsScreen({
                   showsCompass
                   showsScale
                 >
-                  {/* Patient marker uses the GPS coordinates from the case. */}
+                  {/* Patient marker uses GPS coordinates from the case. */}
                   <Marker
                     coordinate={{
                       latitude: caseDetails.latitude!,
@@ -334,7 +341,7 @@ export default function CaseDetailsScreen({
                     pinColor="red"
                   />
 
-                  {/* Crew marker shows the device's latest GPS position. */}
+                  {/* Crew marker shows the device's current GPS position. */}
                   {crewLocation && (
                     <Marker
                       coordinate={{
@@ -350,11 +357,11 @@ export default function CaseDetailsScreen({
 
                 <View style={styles.mapLegend}>
                   <Text style={styles.legendText}>
-                    🔴 Patient location
+                    Red pin: Patient location
                   </Text>
 
                   <Text style={styles.legendText}>
-                    🔵 Your current location
+                    Blue pin: Your current location
                   </Text>
                 </View>
 

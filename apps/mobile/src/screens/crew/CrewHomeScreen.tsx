@@ -30,6 +30,7 @@ import {
 
 // Screens available from the crew dashboard.
 type CrewNavigationParamList = {
+  CrewLogin: undefined;
   CaseDetails: undefined;
   ClinicalObservations: undefined;
   HospitalPreAlert: undefined;
@@ -466,7 +467,8 @@ export default function CrewHomeScreen() {
                 onPress: async () => {
                   try {
                     await stopBackgroundLocationTracking();
-                    logout();
+                    await logout();
+                    navigation.replace('CrewLogin');
                   } catch {
                     Alert.alert(
                       'Logout unsuccessful',
@@ -794,7 +796,7 @@ export default function CrewHomeScreen() {
 
             <Text style={styles.cardDescription}>
               Live location upload and Socket.IO case updates
-              still require the backend team's connection details.
+              still require the backend team&apos;s connection details.
               GPS collection on this device does not mean the
               server is receiving your location.
             </Text>
