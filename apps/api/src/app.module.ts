@@ -32,6 +32,8 @@ import { HealthController } from './health.controller';
     StaffingModule,
     CareTasksModule,
     CommonModule,
+    CommonModule,
+    BedModule,
   ],
   controllers: [HealthController],
 })

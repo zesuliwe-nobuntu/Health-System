@@ -24,14 +24,21 @@ export class EscalationService implements OnModuleDestroy {
     kind: 'CREW_ASSIGNMENT' | 'HOSPITAL_PREALERT' | 'CARE_TASK_OVERDUE';
   }) {
     try {
-      const job = await this.queue.add('escalate', { ...params }, {
-        delay: TIMEOUT_SECONDS * 1000,
-        jobId: `${params.kind}-${params.assignmentId ?? params.preAlertId ?? params.caseId}`,
-        removeOnComplete: true,
-      });
+      const job = await this.queue.add(
+        'escalate',
+        { ...params },
+        {
+          delay: TIMEOUT_SECONDS * 1000,
+          jobId: `${params.kind}-${params.assignmentId ?? params.preAlertId ?? params.caseId}`,
+          removeOnComplete: true,
+        },
+      );
       return job.id;
     } catch (err) {
-      this.logger.error(`createAlert failed for ${params.kind}: ${(err as Error).message}`);
+      // Escalation timer failure must never roll back a committed case action.
+      this.logger.error(
+        `createAlert failed for ${params.kind}-${params.assignmentId ?? params.preAlertId ?? params.caseId} — ${(err as Error).message}`,
+      );
       return null;
     }
   }
