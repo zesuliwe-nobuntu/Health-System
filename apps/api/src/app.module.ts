@@ -11,7 +11,6 @@ import { LocationModule } from './location/location.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { HospitalModule } from './hospital/hospital.module';
-import { CommonModule } from './common/common.module';
 import { IdempotencyMiddleware } from './common/idempotency.middleware';
 import { HealthController } from './health.controller';
 
