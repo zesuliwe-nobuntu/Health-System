@@ -1,5 +1,3 @@
-﻿import { CommonModule } from './common/common.module';
-﻿import { Module, MiddlewareConsumer } from '@nestjs/common';
 import { BedModule } from './bed/bed.module';
 import { Module, MiddlewareConsumer } from '@nestjs/common';
 import { PrismaModule } from './prisma/prisma.module';
@@ -17,11 +15,20 @@ import { IdempotencyMiddleware } from './common/idempotency.middleware';
 import { HealthController } from './health.controller';
 
 @Module({
-  imports: [CommonModule, PrismaModule, RedisModule, RealtimeModule, AuditModule, NotificationsModule,
-    AuthModule, UsersModule, EmergencyModule, DispatchModule, LocationModule, HospitalModule, BedModule],
-    PrismaModule, RedisModule, RealtimeModule, AuditModule, NotificationsModule,
-    AuthModule, UsersModule, EmergencyModule, DispatchModule, LocationModule,
-    HospitalModule, CommonModule,
+  imports: [
+    CommonModule,
+    PrismaModule,
+    RedisModule,
+    RealtimeModule,
+    AuditModule,
+    NotificationsModule,
+    AuthModule,
+    UsersModule,
+    EmergencyModule,
+    DispatchModule,
+    LocationModule,
+    HospitalModule,
+    BedModule,
   ],
   controllers: [HealthController],
 })

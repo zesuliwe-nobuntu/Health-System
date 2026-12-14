@@ -1,5 +1,6 @@
-﻿import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   IsArray,
   IsIn,
@@ -10,7 +11,7 @@ import {
   Max,
   Min,
 } from 'class-validator';
-import { CaseStatus, CreateEmergencyRequestDto } from '@ecp/shared-types';
+import { CaseStatus, CreateEmergencyRequestDto, Role } from '@ecp/shared-types';
 import { EmergencyService } from './emergency.service';
 import { AuditService } from '../audit/audit.service';
 import { Roles } from '../common/auth.decorators';
@@ -75,6 +76,7 @@ class PriorityDto {
   priority!: 'P1' | 'P2' | 'P3';
 }
 
+@ApiTags('Emergency')
 @Controller('emergency')
 export class EmergencyController {
   constructor(
@@ -83,27 +85,34 @@ export class EmergencyController {
   ) {}
 
   @Post('requests')
+  @ApiOperation({ summary: 'Create an emergency request without requiring registration' })
   create(@Body() dto: CreateEmergencyRequestBodyDto) {
     return this.service.createRequest(dto);
   }
 
   @Post('cases/:id/callback')
+  @ApiBearerAuth()
   @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any)
+  @Roles(Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR)
+  @ApiOperation({ summary: 'Confirm caller callback on an emergency case' })
   callback(@Param('id') id: string, @Req() req: any) {
     return this.service.confirmCallback(id, req.user);
   }
 
   @Post('cases/:id/triage')
+  @ApiBearerAuth()
   @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any)
+  @Roles(Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR)
+  @ApiOperation({ summary: 'Set triage priority on an emergency case' })
   triage(@Param('id') id: string, @Body() dto: PriorityDto, @Req() req: any) {
     return this.service.setPriority(id, dto.priority, req.user);
   }
 
   @Post('cases/:id/close')
+  @ApiBearerAuth()
   @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any, 'DUTY_COORDINATOR' as any)
+  @Roles(Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR, Role.DUTY_COORDINATOR)
+  @ApiOperation({ summary: 'Close an emergency case after reconciliation' })
   close(@Param('id') id: string, @Req() req: any) {
     return this.service.transition(
       id,
@@ -114,24 +123,41 @@ export class EmergencyController {
   }
 
   @Get('queue')
+  @ApiBearerAuth()
   @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any, 'DUTY_COORDINATOR' as any)
+  @Roles(Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR, Role.DUTY_COORDINATOR)
+  @ApiOperation({ summary: 'List open emergency cases in priority queue' })
   queue() {
     return this.service.listQueue();
   }
 
-  @Post(':id/claim')
+  @Post(['cases/:id/claim', ':id/claim'])
+  @ApiBearerAuth()
   @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('CALL_HANDLER' as any, 'CLINICAL_SUPERVISOR' as any)
+  @Roles(Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR)
+  @ApiOperation({ summary: 'Claim ownership of an emergency case' })
   claim(@Param('id') id: string, @Req() req: any) {
     return this.service.claimCase(id, req.user);
   }
 
   @Get('cases/:id')
-  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(
+    Role.CALL_HANDLER,
+    Role.CLINICAL_SUPERVISOR,
+    Role.AMBULANCE_CREW,
+    Role.HOSPITAL_RECEPTION,
+    Role.CLINICIAN,
+    Role.DUTY_COORDINATOR,
+    Role.WARD_MANAGER,
+    Role.SYSTEM_ADMIN,
+  )
+  @ApiOperation({ summary: 'Get emergency case details scoped by role' })
   async one(@Param('id') id: string, @Req() req: any) {
-    const reason = req.headers['x-break-glass-reason'] as string | undefined;
-    if (reason && reason.length >= 5) {
+    const reason = (req.headers['x-break-glass-reason'] as string | undefined)?.trim();
+    const hasBreakGlass = Boolean(reason && reason.length >= 5);
+    if (hasBreakGlass && reason) {
       await this.audit.recordBreakGlass({
         actorId: req.user.id,
         entity: 'EmergencyCase',
@@ -140,11 +166,23 @@ export class EmergencyController {
         requestId: req.headers['x-request-id'] as string | undefined,
       });
     }
-    return this.service.getOne(id);
+    return this.service.getOne(id, req.user, hasBreakGlass);
   }
 
   @Get('cases/:id/timeline')
-  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(
+    Role.CALL_HANDLER,
+    Role.CLINICAL_SUPERVISOR,
+    Role.AMBULANCE_CREW,
+    Role.HOSPITAL_RECEPTION,
+    Role.CLINICIAN,
+    Role.DUTY_COORDINATOR,
+    Role.WARD_MANAGER,
+    Role.SYSTEM_ADMIN,
+  )
+  @ApiOperation({ summary: 'Get role-filtered timeline events for an emergency case' })
   timeline(@Param('id') id: string, @Req() req: any) {
     return this.service.timeline(id, req.user);
   }
