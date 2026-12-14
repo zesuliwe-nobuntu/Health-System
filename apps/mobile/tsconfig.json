@@ -6,8 +6,17 @@
     "baseUrl": ".",
     "types": ["jest"],
     "paths": {
+<<<<<<< HEAD
       "@/*": ["src/*"],
       "@ecp/shared-types": ["../../packages/shared-types/src/index.ts"]
+=======
+      "@/*": [
+        "src/*"
+      ],
+      "@ecp/shared-types": [
+        "../../packages/shared-types/src/index.ts"
+      ]
+>>>>>>> origin/main
     }
   },
   "include": [
