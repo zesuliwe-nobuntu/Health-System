@@ -11,12 +11,13 @@ import { LocationModule } from './location/location.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { HospitalModule } from './hospital/hospital.module';
+import { StaffingModule } from './staffing/staffing.module';
+import { CommonModule } from './common/common.module';
 import { IdempotencyMiddleware } from './common/idempotency.middleware';
 import { HealthController } from './health.controller';
 
 @Module({
   imports: [
-    CommonModule,
     PrismaModule,
     RedisModule,
     RealtimeModule,
@@ -28,6 +29,8 @@ import { HealthController } from './health.controller';
     DispatchModule,
     LocationModule,
     HospitalModule,
+    StaffingModule,
+    CommonModule,
     BedModule,
   ],
   controllers: [HealthController],

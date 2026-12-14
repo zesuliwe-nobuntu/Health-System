@@ -352,7 +352,7 @@ export class HospitalService {
     });
 
     this.realtime.emitToRoom('hospital:' + dto.hospitalId, 'prealert.created', p);
-await this.escalation.createAlert({ caseId, preAlertId: p.id, ownerId: dutyCoordinator?.id ?? null, kind: 'HOSPITAL_PREALERT' });
+    await this.escalation.createAlert({ caseId, preAlertId: p.id, ownerId: dutyCoordinator?.id ?? null, kind: 'HOSPITAL_PREALERT' });
     return p;
   }
   async acknowledgePreAlert(id: string, body: { receivingClinician: string; bedId?: string }, actor: { id: string; role: string }) {
