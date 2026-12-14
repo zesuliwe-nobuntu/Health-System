@@ -34,8 +34,8 @@ export class DispatchService {
   ) {}
 
   /** Returns only vehicles whose status is AVAILABLE and all readiness checks are confirmed. */
-  available() {
-    return this.prisma.ambulance.findMany({
+  async available() {
+    const ambulances = await this.prisma.ambulance.findMany({
       where: {
         status: AmbulanceStatus.AVAILABLE,
         cleaningCompleted: true,
@@ -44,6 +44,12 @@ export class DispatchService {
       },
       include: { crew: { select: { id: true, fullName: true } } },
     });
+    // No routing provider is configured, so never show a guessed ETA.
+    return ambulances.map((ambulance) => ({
+      ...ambulance,
+      estimatedTravelTimeMinutes: null,
+      estimatedTravelTimeStatus: 'UNAVAILABLE' as const,
+    }));
   }
 
   /** Assigns a ready ambulance to a case inside a transaction and schedules an ack timeout alert. */

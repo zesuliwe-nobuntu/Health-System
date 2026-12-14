@@ -184,6 +184,37 @@ export class EmergencyService {
     return this.transition(caseId, CaseStatus.CALLBACK_CONFIRMED, actor, 'CALLBACK_CONFIRMED');
   }
 
+  /** Save advice as a case timeline event with its staff author and audit record. */
+  async recordAdvice(caseId: string, advice: string, actor: { id: string; role: string }) {
+    const sanitizedAdvice = advice.trim();
+    if (!sanitizedAdvice) {
+      throw new BadRequestException({
+        code: 'INVALID_ADVICE',
+        message: 'Advice must contain non-whitespace text',
+      });
+    }
+    const existing = await this.prisma.emergencyCase.findUnique({
+      where: { id: caseId },
+      select: { id: true, status: true },
+    });
+    if (!existing) throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
+    if (existing.status === CaseStatus.CLOSED) {
+      throw new BadRequestException({ code: 'CASE_CLOSED', message: 'Advice cannot be added to a closed case' });
+    }
+    const eventTime = new Date();
+    const event = await this.prisma.caseEvent.create({
+      data: {
+        caseId,
+        type: 'STAFF_ADVICE',
+        authorId: actor.id,
+        eventTime,
+        payload: { advice: sanitizedAdvice },
+      },
+    });
+    await this.audit.record({ actorId: actor.id, action: 'STAFF_ADVICE', entity: 'EmergencyCase', entityId: caseId });
+    return event;
+  }
+
   private stripClinicalFields(value: any): any {
     if (Array.isArray(value)) {
       return value.map((item) => this.stripClinicalFields(item));
@@ -217,7 +248,6 @@ export class EmergencyService {
         message: 'Crew can only view timelines for cases assigned to their ambulance',
       });
     }
-
     const events = await this.prisma.caseEvent.findMany({
       where: { caseId },
       orderBy: { eventTime: 'asc' },

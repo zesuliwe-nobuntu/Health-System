@@ -21,7 +21,7 @@ describe('EmergencyService guards and transitions', () => {
   beforeEach(() => {
     prisma = {
       emergencyCase: { findUnique: jest.fn(), update: jest.fn() },
-      caseEvent: { findMany: jest.fn() },
+      caseEvent: { create: jest.fn(), findMany: jest.fn() },
     };
     audit = { record: jest.fn().mockResolvedValue(undefined) };
     encryption = { encrypt: jest.fn((v) => v), decrypt: jest.fn((v) => v) };
@@ -46,6 +46,29 @@ describe('EmergencyService guards and transitions', () => {
     await expect(
       service.getOne('missing', { id: 'u1', role: Role.CALL_HANDLER }),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('records staff advice with its author and event time', async () => {
+    prisma.emergencyCase.findUnique.mockResolvedValue({ id: 'c1', status: CaseStatus.TRIAGED });
+    prisma.caseEvent.create.mockImplementation(({ data }: { data: any }) =>
+      Promise.resolve({ id: 'e1', ...data }),
+    );
+
+    const result = await service.recordAdvice('c1', '  Keep the patient warm  ', {
+      id: 'handler-1',
+      role: Role.CALL_HANDLER,
+    });
+
+    expect(result).toMatchObject({
+      caseId: 'c1',
+      type: 'STAFF_ADVICE',
+      authorId: 'handler-1',
+      payload: { advice: 'Keep the patient warm' },
+    });
+    expect(result.eventTime).toBeInstanceOf(Date);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: 'handler-1', action: 'STAFF_ADVICE', entityId: 'c1' }),
+    );
   });
 
   it('blocks ambulance crew from viewing a case not assigned to their vehicle', async () => {

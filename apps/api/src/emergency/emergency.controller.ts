@@ -8,6 +8,8 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
+  MinLength,
   Max,
   Min,
 } from 'class-validator';
@@ -76,6 +78,13 @@ class PriorityDto {
   priority!: 'P1' | 'P2' | 'P3';
 }
 
+class AdviceDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  advice!: string;
+}
+
 @ApiTags('Emergency')
 @Controller('emergency')
 export class EmergencyController {
@@ -106,6 +115,15 @@ export class EmergencyController {
   @ApiOperation({ summary: 'Set triage priority on an emergency case' })
   triage(@Param('id') id: string, @Body() dto: PriorityDto, @Req() req: any) {
     return this.service.setPriority(id, dto.priority, req.user);
+  }
+
+  @Post('cases/:id/advice')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR)
+  @ApiOperation({ summary: 'Record staff advice on a case timeline' })
+  advice(@Param('id') id: string, @Body() dto: AdviceDto, @Req() req: any) {
+    return this.service.recordAdvice(id, dto.advice, req.user);
   }
 
   @Post('cases/:id/close')

@@ -1,4 +1,5 @@
 import { Module, MiddlewareConsumer } from '@nestjs/common';
+import { BedModule } from './bed/bed.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { AuditModule } from './audit/audit.module';
@@ -31,7 +32,6 @@ import { HealthController } from './health.controller';
     HospitalModule,
     StaffingModule,
     CareTasksModule,
-    CommonModule,
     CommonModule,
     BedModule,
   ],

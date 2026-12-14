@@ -5,7 +5,6 @@ import {
   IsEnum,
   IsIn,
   IsInt,
-  IsMin,
   IsNotEmpty,
   IsOptional,
   IsString,
