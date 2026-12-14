@@ -3,6 +3,9 @@ import { OnGatewayConnection, WebSocketGateway, WebSocketServer } from '@nestjs/
 import { Role } from '@ecp/shared-types';
 import { Server, Socket } from 'socket.io';
 
+/**
+ * Authenticated Socket.IO gateway that scopes live updates to role, case, hospital, and vehicle rooms.
+ */
 @WebSocketGateway({ cors: { origin: process.env.WEB_ORIGIN?.split(',') ?? '*' } })
 export class RealtimeGateway implements OnGatewayConnection {
   constructor(private readonly jwt: JwtService) {}

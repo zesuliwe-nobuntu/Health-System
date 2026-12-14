@@ -1,9 +1,8 @@
-﻿
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EncryptionService } from '../common/encryption.service';
-import { CaseStatus, CreateEmergencyRequestDto, CASE_TRANSITIONS } from '@ecp/shared-types';
+import { CaseStatus, CreateEmergencyRequestDto, CASE_TRANSITIONS, Role } from '@ecp/shared-types';
 
 @Injectable()
 export class EmergencyService {
@@ -140,6 +139,19 @@ export class EmergencyService {
       });
     }
 
+    const existing = await this.prisma.emergencyCase.findUnique({ where: { id: caseId } });
+    if (!existing) {
+      throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
+    }
+
+    const allowed = CASE_TRANSITIONS[existing.status as CaseStatus] ?? [];
+    if (existing.status !== CaseStatus.TRIAGED && !allowed.includes(CaseStatus.TRIAGED)) {
+      throw new BadRequestException({
+        code: 'INVALID_TRANSITION',
+        message: `${existing.status} -> ${CaseStatus.TRIAGED} not allowed`,
+      });
+    }
+
     const c = await this.prisma.emergencyCase.update({
       where: { id: caseId },
       data: {
@@ -161,7 +173,8 @@ export class EmergencyService {
       action: 'CASE_TRIAGE',
       entity: 'EmergencyCase',
       entityId: caseId,
-      after: { priority },
+      before: { priority: existing.priority, status: existing.status },
+      after: { priority, status: CaseStatus.TRIAGED },
     });
 
     return c;
@@ -171,39 +184,50 @@ export class EmergencyService {
     return this.transition(caseId, CaseStatus.CALLBACK_CONFIRMED, actor, 'CALLBACK_CONFIRMED');
   }
 
-  async timeline(caseId: string, actor: { id: string; role: string }) {
+  private stripClinicalFields(value: any): any {
+    if (Array.isArray(value)) {
+      return value.map((item) => this.stripClinicalFields(item));
+    }
+
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value)
+          .filter(
+            ([key]) =>
+              !/clinical|diagnos|symptom|medication|allerg|condition|treatment/i.test(key),
+          )
+          .map(([key, item]) => [key, this.stripClinicalFields(item)]),
+      );
+    }
+
+    return value;
+  }
+
+  async timeline(caseId: string, actor: { id: string; role: string; ambulanceId?: string }) {
+    const c = await this.prisma.emergencyCase.findUnique({
+      where: { id: caseId },
+      select: { id: true, assignedAmbulanceId: true },
+    });
+    if (!c) {
+      throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
+    }
+    if (actor.role === Role.AMBULANCE_CREW && c.assignedAmbulanceId !== actor.ambulanceId) {
+      throw new ForbiddenException({
+        code: 'NOT_YOUR_CASE',
+        message: 'Crew can only view timelines for cases assigned to their ambulance',
+      });
+    }
+
     const events = await this.prisma.caseEvent.findMany({
       where: { caseId },
       orderBy: { eventTime: 'asc' },
     });
 
     return events.map((e) => {
-      let payload = e.payload;
-
-      // Hospital reception may see operational events,
-      // but must not see clinical information.
-      if (actor.role === 'HOSPITAL_RECEPTION' && payload) {
-        const removeClinicalFields = (value: any): any => {
-          if (Array.isArray(value)) {
-            return value.map(removeClinicalFields);
-          }
-
-          if (value && typeof value === 'object') {
-            return Object.fromEntries(
-              Object.entries(value)
-                .filter(
-                  ([key]) =>
-                    !/clinical|diagnos|symptom|medication|allerg|condition|treatment/i.test(key),
-                )
-                .map(([key, item]) => [key, removeClinicalFields(item)]),
-            );
-          }
-
-          return value;
-        };
-
-        payload = removeClinicalFields(payload);
-      }
+      const payload =
+        actor.role === Role.HOSPITAL_RECEPTION && e.payload
+          ? this.stripClinicalFields(e.payload)
+          : e.payload;
 
       return {
         id: e.id,
@@ -228,7 +252,56 @@ export class EmergencyService {
     });
   }
 
-  async getOne(id: string) {
+  async claimCase(caseId: string, actor: { id: string; role: string }) {
+    if (actor.role !== 'CALL_HANDLER' && actor.role !== 'CLINICAL_SUPERVISOR') {
+      throw new BadRequestException({
+        code: 'NOT_AUTHORISED',
+        message: 'Only call handlers can claim cases',
+      });
+    }
+
+    const c = await this.prisma.emergencyCase.findUnique({ where: { id: caseId } });
+
+    if (!c) {
+      throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
+    }
+
+    if (c.ownerId && c.ownerId !== actor.id && actor.role !== 'CLINICAL_SUPERVISOR') {
+      throw new BadRequestException({
+        code: 'ALREADY_OWNED',
+        message: 'Case is already owned by another operator',
+      });
+    }
+
+    const updated = await this.prisma.emergencyCase.update({
+      where: { id: caseId },
+      data: {
+        owner: { connect: { id: actor.id } },
+        events: {
+          create: {
+            type: 'CASE_CLAIMED',
+            authorId: actor.id,
+            eventTime: new Date(),
+          },
+        },
+      },
+    });
+
+    await this.audit.record({
+      actorId: actor.id,
+      action: 'CASE_CLAIM',
+      entity: 'EmergencyCase',
+      entityId: caseId,
+    });
+
+    return updated;
+  }
+
+  async getOne(
+    id: string,
+    actor?: { id: string; role: string; ambulanceId?: string },
+    breakGlass = false,
+  ) {
     const c = await this.prisma.emergencyCase.findUnique({
       where: { id },
       include: {
@@ -241,8 +314,44 @@ export class EmergencyService {
       },
     });
 
-    if (c?.patient?.fullName) {
+    if (!c) {
+      throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
+    }
+
+    if (
+      actor?.role === Role.AMBULANCE_CREW &&
+      !breakGlass &&
+      c.assignedAmbulanceId !== actor.ambulanceId
+    ) {
+      throw new ForbiddenException({
+        code: 'NOT_YOUR_CASE',
+        message: 'Crew can only view cases assigned to their ambulance',
+      });
+    }
+
+    if (actor?.id) {
+      await this.audit.record({
+        actorId: actor.id,
+        action: 'CASE_VIEW',
+        entity: 'EmergencyCase',
+        entityId: id,
+      });
+    }
+
+    if (c.patient?.fullName) {
       c.patient.fullName = this.encryption.decrypt(c.patient.fullName);
+    }
+
+    if (actor?.role === Role.HOSPITAL_RECEPTION) {
+      return {
+        ...c,
+        symptoms: [],
+        preAlerts: c.preAlerts.map(({ clinicalSummary: _clinicalSummary, ...rest }) => rest),
+        events: c.events.map((e) => ({
+          ...e,
+          payload: e.payload ? this.stripClinicalFields(e.payload) : e.payload,
+        })),
+      };
     }
 
     return c;
