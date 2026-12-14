@@ -1,77 +1,250 @@
-﻿import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+﻿
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { EncryptionService } from '../common/encryption.service';
 import { CaseStatus, CreateEmergencyRequestDto, CASE_TRANSITIONS } from '@ecp/shared-types';
+
 @Injectable()
 export class EmergencyService {
-  constructor(private prisma: PrismaService, private audit: AuditService) {}
+  constructor(
+    private prisma: PrismaService,
+    private audit: AuditService,
+    private encryption: EncryptionService,
+  ) {}
+
   private async nextCaseNumber(region: string) {
-    const counter = await this.prisma.caseCounter.upsert({ where: { region }, update: { value: { increment: 1 } }, create: { region, value: 1 } });
+    const counter = await this.prisma.caseCounter.upsert({
+      where: { region },
+      update: { value: { increment: 1 } },
+      create: { region, value: 1 },
+    });
     return 'EC-' + new Date().getUTCFullYear() + '-' + String(counter.value).padStart(6, '0');
   }
+
   async createRequest(dto: CreateEmergencyRequestDto, actor?: { id: string; role: string }) {
     if (!dto.callbackNumber || dto.latitude == null || dto.longitude == null) {
-      throw new BadRequestException({ code: 'MISSING_MINIMUM', message: 'callbackNumber and location are required' });
+      throw new BadRequestException({
+        code: 'MISSING_MINIMUM',
+        message: 'callbackNumber and location are required',
+      });
     }
+
     const caseNumber = await this.nextCaseNumber('GP');
-    const handler = await this.prisma.user.findFirst({ where: { role: 'CALL_HANDLER', active: true } });
-    const owner = actor?.role === 'CALL_HANDLER' ? { connect: { id: actor.id } } : handler ? { connect: { id: handler.id } } : undefined;
+    const handler = await this.prisma.user.findFirst({
+      where: { role: 'CALL_HANDLER', active: true },
+    });
+
+    const owner =
+      actor?.role === 'CALL_HANDLER'
+        ? { connect: { id: actor.id } }
+        : handler
+          ? { connect: { id: handler.id } }
+          : undefined;
+
+    const patientName = dto.patientName ?? dto.onBehalfOf;
+
     const c = await this.prisma.emergencyCase.create({
       data: {
-        caseNumber, callbackNumber: dto.callbackNumber, symptoms: dto.symptoms ?? [],
-        latitude: dto.latitude, longitude: dto.longitude, accuracyMeters: dto.accuracyMeters,
-        address: dto.address, landmark: dto.landmark, building: dto.building, floor: dto.floor, accessDirections: dto.accessDirections,
+        caseNumber,
+        callbackNumber: dto.callbackNumber,
+        symptoms: dto.symptoms ?? [],
+        latitude: dto.latitude,
+        longitude: dto.longitude,
+        accuracyMeters: dto.accuracyMeters,
+        address: dto.address,
+        landmark: dto.landmark,
+        building: dto.building,
+        floor: dto.floor,
+        accessDirections: dto.accessDirections,
         owner: owner as any,
-        patient: dto.onBehalfOf || dto.patientName ? { create: { temporary: true, fullName: dto.patientName ?? dto.onBehalfOf } } : undefined,
-        events: { create: { type: 'REQUEST_CREATED', authorId: actor?.id, eventTime: new Date() } },
+        patient: patientName
+          ? { create: { temporary: true, fullName: this.encryption.encrypt(patientName) } }
+          : undefined,
+        events: {
+          create: {
+            type: 'REQUEST_CREATED',
+            authorId: actor?.id,
+            eventTime: new Date(),
+          },
+        },
       },
       include: { events: true },
     });
-    await this.audit.record({ actorId: actor?.id, action: 'CASE_CREATE', entity: 'EmergencyCase', entityId: c.id, after: { caseNumber } });
+
+    await this.audit.record({
+      actorId: actor?.id,
+      action: 'CASE_CREATE',
+      entity: 'EmergencyCase',
+      entityId: c.id,
+      after: { caseNumber },
+    });
+
     return c;
   }
-  async transition(caseId: string, to: CaseStatus, actor?: { id: string; role: string }, eventType = 'STATUS_CHANGE') {
+
+  async transition(
+    caseId: string,
+    to: CaseStatus,
+    actor?: { id: string; role: string },
+    eventType = 'STATUS_CHANGE',
+  ) {
     const c = await this.prisma.emergencyCase.findUnique({ where: { id: caseId } });
-    if (!c) throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
+
+    if (!c) {
+      throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
+    }
+
     const allowed = CASE_TRANSITIONS[c.status as CaseStatus] ?? [];
-    if (!allowed.includes(to)) throw new BadRequestException({ code: 'INVALID_TRANSITION', message: c.status + ' -> ' + to + ' not allowed' });
+
+    if (!allowed.includes(to)) {
+      throw new BadRequestException({
+        code: 'INVALID_TRANSITION',
+        message: c.status + ' -> ' + to + ' not allowed',
+      });
+    }
+
     const updated = await this.prisma.emergencyCase.update({
       where: { id: caseId },
-      data: { status: to, closedAt: to === CaseStatus.CLOSED ? new Date() : undefined,
-        events: { create: { type: eventType, authorId: actor?.id, eventTime: new Date(), payload: { from: c.status, to } } } },
+      data: {
+        status: to,
+        closedAt: to === CaseStatus.CLOSED ? new Date() : undefined,
+        events: {
+          create: {
+            type: eventType,
+            authorId: actor?.id,
+            eventTime: new Date(),
+            payload: { from: c.status, to },
+          },
+        },
+      },
     });
-    await this.audit.record({ actorId: actor?.id, action: 'CASE_STATUS', entity: 'EmergencyCase', entityId: caseId, before: { status: c.status }, after: { status: to } });
+
+    await this.audit.record({
+      actorId: actor?.id,
+      action: 'CASE_STATUS',
+      entity: 'EmergencyCase',
+      entityId: caseId,
+      before: { status: c.status },
+      after: { status: to },
+    });
+
     return updated;
   }
+
   async setPriority(caseId: string, priority: 'P1' | 'P2' | 'P3', actor: { id: string; role: string }) {
     if (!['CALL_HANDLER', 'CLINICAL_SUPERVISOR', 'DUTY_COORDINATOR'].includes(actor.role)) {
-      throw new BadRequestException({ code: 'NOT_AUTHORISED', message: 'Only authorised roles may triage' });
+      throw new BadRequestException({
+        code: 'NOT_AUTHORISED',
+        message: 'Only authorised roles may triage',
+      });
     }
+
     const c = await this.prisma.emergencyCase.update({
       where: { id: caseId },
-      data: { priority, status: CaseStatus.TRIAGED, events: { create: { type: 'TRIAGE', authorId: actor.id, eventTime: new Date(), payload: { priority } } } },
+      data: {
+        priority,
+        status: CaseStatus.TRIAGED,
+        events: {
+          create: {
+            type: 'TRIAGE',
+            authorId: actor.id,
+            eventTime: new Date(),
+            payload: { priority },
+          },
+        },
+      },
     });
-    await this.audit.record({ actorId: actor.id, action: 'CASE_TRIAGE', entity: 'EmergencyCase', entityId: caseId, after: { priority } });
+
+    await this.audit.record({
+      actorId: actor.id,
+      action: 'CASE_TRIAGE',
+      entity: 'EmergencyCase',
+      entityId: caseId,
+      after: { priority },
+    });
+
     return c;
   }
+
   async confirmCallback(caseId: string, actor: { id: string; role: string }) {
     return this.transition(caseId, CaseStatus.CALLBACK_CONFIRMED, actor, 'CALLBACK_CONFIRMED');
   }
-  async timeline(caseId: string) {
-    const events = await this.prisma.caseEvent.findMany({ where: { caseId }, orderBy: { eventTime: 'asc' } });
-    return events.map((e) => ({ id: e.id, type: e.type, payload: e.payload, authorId: e.authorId, eventTime: e.eventTime, uploadTime: e.uploadTime, offline: e.offline }));
+
+  async timeline(caseId: string, actor: { id: string; role: string }) {
+    const events = await this.prisma.caseEvent.findMany({
+      where: { caseId },
+      orderBy: { eventTime: 'asc' },
+    });
+
+    return events.map((e) => {
+      let payload = e.payload;
+
+      // Hospital reception may see operational events,
+      // but must not see clinical information.
+      if (actor.role === 'HOSPITAL_RECEPTION' && payload) {
+        const removeClinicalFields = (value: any): any => {
+          if (Array.isArray(value)) {
+            return value.map(removeClinicalFields);
+          }
+
+          if (value && typeof value === 'object') {
+            return Object.fromEntries(
+              Object.entries(value)
+                .filter(
+                  ([key]) =>
+                    !/clinical|diagnos|symptom|medication|allerg|condition|treatment/i.test(key),
+                )
+                .map(([key, item]) => [key, removeClinicalFields(item)]),
+            );
+          }
+
+          return value;
+        };
+
+        payload = removeClinicalFields(payload);
+      }
+
+      return {
+        id: e.id,
+        type: e.type,
+        payload,
+        authorId: e.authorId,
+        eventTime: e.eventTime,
+        uploadTime: e.uploadTime,
+        offline: e.offline,
+      };
+    });
   }
+
   listQueue() {
     return this.prisma.emergencyCase.findMany({
       where: { status: { not: CaseStatus.CLOSED } },
       orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
-      include: { owner: { select: { id: true, fullName: true } }, assignedAmbulance: true },
+      include: {
+        owner: { select: { id: true, fullName: true } },
+        assignedAmbulance: true,
+      },
     });
   }
-  getOne(id: string) {
-    return this.prisma.emergencyCase.findUnique({
+
+  async getOne(id: string) {
+    const c = await this.prisma.emergencyCase.findUnique({
       where: { id },
-      include: { owner: { select: { id: true, fullName: true } }, assignedAmbulance: true, assignments: { include: { ambulance: true } }, preAlerts: true, events: { orderBy: { eventTime: 'asc' } } },
+      include: {
+        owner: { select: { id: true, fullName: true } },
+        assignedAmbulance: true,
+        assignments: { include: { ambulance: true } },
+        preAlerts: true,
+        events: { orderBy: { eventTime: 'asc' } },
+        patient: true,
+      },
     });
+
+    if (c?.patient?.fullName) {
+      c.patient.fullName = this.encryption.decrypt(c.patient.fullName);
+    }
+
+    return c;
   }
 }

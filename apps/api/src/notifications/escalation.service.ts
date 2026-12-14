@@ -1,19 +1,52 @@
 ﻿import { Injectable } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
+import { URL } from 'url';
+
 const TIMEOUT_SECONDS = Number(process.env.ACK_TIMEOUT_SECONDS ?? 120);
+
+function buildConnection(maxRetries: number | null) {
+  const raw = process.env.REDIS_URL ?? 'redis://localhost:6379';
+  if (raw.startsWith('rediss://')) {
+    const u = new URL(raw);
+    return new Redis({
+      host: u.hostname,
+      port: Number(u.port) || 6379,
+      password: u.password || undefined,
+      tls: {},
+      maxRetriesPerRequest: maxRetries,
+    });
+  }
+  return new Redis(raw, { maxRetriesPerRequest: maxRetries });
+}
+
 @Injectable()
 export class EscalationService {
   private queue: Queue;
+
   constructor() {
-    const connection = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', { maxRetriesPerRequest: null });
-    this.queue = new Queue('ack-escalation', { connection });
+    this.queue = new Queue('ack-escalation', { connection: buildConnection(null) });
   }
-  async createAlert(params: { caseId: string; assignmentId?: string; ownerId: string | null; kind: 'CREW_ASSIGNMENT' | 'HOSPITAL_PREALERT' }) {
-    const job = await this.queue.add('escalate', { ...params }, { delay: TIMEOUT_SECONDS * 1000, jobId: params.kind + ':' + (params.assignmentId ?? params.caseId), removeOnComplete: true });
+
+  async createAlert(params: {
+    caseId: string;
+    assignmentId?: string;
+    ownerId: string | null;
+    kind: 'CREW_ASSIGNMENT' | 'HOSPITAL_PREALERT';
+  }) {
+    const job = await this.queue.add(
+      'escalate',
+      { ...params },
+      {
+        delay: TIMEOUT_SECONDS * 1000,
+        jobId: `${params.kind}:${params.assignmentId ?? params.caseId}`,
+        removeOnComplete: true,
+      },
+    );
     return job.id;
   }
+
   async acknowledge(assignmentId: string) {
-    await this.queue.remove('CREW_ASSIGNMENT:' + assignmentId).catch(() => undefined);
+    await this.queue.remove(`CREW_ASSIGNMENT:${assignmentId}`).catch(() => undefined);
   }
 }

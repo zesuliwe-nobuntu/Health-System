@@ -1,4 +1,6 @@
-﻿import { PrismaClient, Role, AmbulanceStatus, BedReadiness } from '@prisma/client';
+﻿import * as dotenv from 'dotenv';
+dotenv.config({ path: __dirname + '/../.env' });
+import { PrismaClient, Role, AmbulanceStatus, BedReadiness } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 async function main() {
