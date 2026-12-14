@@ -1,51 +1,141 @@
-﻿generator client { provider = "prisma-client-js" }
-datasource db { provider = "postgresql"; url = env("DATABASE_URL") }
+generator client {
+  provider = "prisma-client-js"
+}
 
-enum Role { PATIENT CALL_HANDLER CLINICAL_SUPERVISOR AMBULANCE_CREW HOSPITAL_RECEPTION CLINICIAN DUTY_COORDINATOR WARD_MANAGER SYSTEM_ADMIN }
-enum CaseStatus { RECEIVED CALLBACK_CONFIRMED TRIAGED ASSIGNED ACCEPTED DEPARTED AT_SCENE ASSESSED TRANSPORTING AT_HOSPITAL HANDOVER_ACCEPTED CLOSED }
-enum Priority { P1 P2 P3 }
-enum AmbulanceStatus { AVAILABLE ASSIGNED TRAVELLING AT_SCENE TRANSPORTING AT_HOSPITAL CLEANING OFF_DUTY }
-enum AssignmentStatus { PENDING ACCEPTED DECLINED TIMED_OUT CANCELLED }
-enum BedReadiness { REQUESTED ALLOCATED PREPARING READY UNAVAILABLE }
-enum AlertStatus { PENDING DELIVERED ACKNOWLEDGED ESCALATED FAILED }
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PATIENT
+  CALL_HANDLER
+  CLINICAL_SUPERVISOR
+  AMBULANCE_CREW
+  HOSPITAL_RECEPTION
+  CLINICIAN
+  DUTY_COORDINATOR
+  WARD_MANAGER
+  SYSTEM_ADMIN
+}
+
+enum CaseStatus {
+  RECEIVED
+  CALLBACK_CONFIRMED
+  TRIAGED
+  ASSIGNED
+  ACCEPTED
+  DEPARTED
+  AT_SCENE
+  ASSESSED
+  TRANSPORTING
+  AT_HOSPITAL
+  HANDOVER_ACCEPTED
+  CLOSED
+}
+
+enum Priority {
+  P1
+  P2
+  P3
+}
+
+enum AmbulanceStatus {
+  AVAILABLE
+  ASSIGNED
+  TRAVELLING
+  AT_SCENE
+  ASSESSING
+  TRANSPORTING
+  AT_HOSPITAL
+  CLEANING
+  OFF_DUTY
+}
+
+enum AssignmentStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  TIMED_OUT
+  CANCELLED
+}
+
+enum BedReadiness {
+  REQUESTED
+  ALLOCATED
+  PREPARING
+  READY
+  UNAVAILABLE
+}
+
+enum StaffAvailabilityStatus {
+  AVAILABLE
+  WITH_PATIENT
+  IN_PROCEDURE
+  ON_APPROVED_BREAK
+  OFF_WARD
+  UNKNOWN
+}
+
+enum ShiftType {
+  DAY
+  NIGHT
+  LONG_DAY
+  ON_CALL
+}
+
+enum AlertStatus {
+  PENDING
+  DELIVERED
+  ACKNOWLEDGED
+  ESCALATED
+  FAILED
+}
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String
-  fullName     String
-  phone        String?
-  role         Role
-  active       Boolean  @default(true)
-  hospitalId   String?
-  ambulanceId  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  hospital     Hospital? @relation(fields: [hospitalId], references: [id])
-  ambulance    Ambulance? @relation(fields: [ambulanceId], references: [id])
-  auditLogs    AuditLog[]
+  id               String            @id @default(cuid())
+  email            String            @unique
+  passwordHash     String
+  fullName         String
+  phone            String?
+  role             Role
+  active           Boolean           @default(true)
+  mfaEnabled       Boolean           @default(false)
+  mfaSecret        String?
+  fcmToken         String?
+  fcmTokenUpdatedAt DateTime?
+  hospitalId       String?
+  ambulanceId      String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  hospital         Hospital?         @relation(fields: [hospitalId], references: [id])
+  ambulance        Ambulance?        @relation(fields: [ambulanceId], references: [id])
+  auditLogs        AuditLog[]
+  mfaRecoveryCodes MfaRecoveryCode[]
+  ownedCases       EmergencyCase[]   @relation("caseOwner")
+  staffProfile     StaffProfile?
 }
 
 model Patient {
-  id        String   @id @default(cuid())
-  temporary Boolean  @default(false)
+  id        String          @id @default(cuid())
+  temporary Boolean         @default(false)
   fullName  String?
   phone     String?
-  verified  Boolean  @default(false)
-  createdAt DateTime @default(now())
+  verified  Boolean         @default(false)
+  createdAt DateTime        @default(now())
   cases     EmergencyCase[]
 }
 
 model EmergencyCase {
-  id                  String @id @default(cuid())
-  caseNumber          String @unique
-  region              String @default("GP")
-  status              CaseStatus @default(RECEIVED)
+  id                  String               @id @default(cuid())
+  caseNumber          String               @unique
+  region              String               @default("GP")
+  status              CaseStatus           @default(RECEIVED)
   priority            Priority?
   ownerId             String?
-  owner               User? @relation("caseOwner", fields: [ownerId], references: [id])
+  owner               User?                @relation("caseOwner", fields: [ownerId], references: [id])
   patientId           String?
-  patient             Patient? @relation(fields: [patientId], references: [id])
+  patient             Patient?             @relation(fields: [patientId], references: [id])
   callbackNumber      String
   symptoms            String[]
   latitude            Float
@@ -57,12 +147,12 @@ model EmergencyCase {
   floor               String?
   accessDirections    String?
   assignedAmbulanceId String?
-  assignedAmbulance   Ambulance? @relation(fields: [assignedAmbulanceId], references: [id])
+  assignedAmbulance   Ambulance?           @relation(fields: [assignedAmbulanceId], references: [id])
   hospitalId          String?
-  hospital            Hospital? @relation(fields: [hospitalId], references: [id])
+  hospital            Hospital?            @relation(fields: [hospitalId], references: [id])
   closedAt            DateTime?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
   events              CaseEvent[]
   assignments         DispatchAssignment[]
   preAlerts           PreAlert[]
@@ -70,101 +160,109 @@ model EmergencyCase {
 }
 
 model CaseEvent {
-  id         String @id @default(cuid())
+  id         String        @id @default(cuid())
   caseId     String
   case       EmergencyCase @relation(fields: [caseId], references: [id])
   type       String
   payload    Json?
   authorId   String?
   eventTime  DateTime
-  uploadTime DateTime @default(now())
-  offline    Boolean @default(false)
-  createdAt  DateTime @default(now())
+  uploadTime DateTime      @default(now())
+  offline    Boolean       @default(false)
+  createdAt  DateTime      @default(now())
+
   @@index([caseId])
 }
 
 model Ambulance {
-  id              String @id @default(cuid())
-  callSign        String @unique
-  capability      String
-  equipment       String[]
-  status          AmbulanceStatus @default(AVAILABLE)
-  statusUpdatedAt DateTime @default(now())
-  statusUpdatedBy String?
-  lastLat         Float?
-  lastLng         Float?
-  lastLocationAt  DateTime?
-  crew            User[]
-  cases           EmergencyCase[]
-  assignments     DispatchAssignment[]
+  id                  String               @id @default(cuid())
+  callSign            String               @unique
+  capability          String
+  equipment           String[]
+  status              AmbulanceStatus      @default(AVAILABLE)
+  statusUpdatedAt     DateTime             @default(now())
+  statusUpdatedBy     String?
+  cleaningCompleted   Boolean              @default(false)
+  restockingCompleted Boolean              @default(false)
+  readinessConfirmed  Boolean              @default(false)
+  lastLat             Float?
+  lastLng             Float?
+  lastLocationAt      DateTime?
+  crew                User[]
+  cases               EmergencyCase[]
+  assignments         DispatchAssignment[]
 }
 
 model DispatchAssignment {
-  id          String @id @default(cuid())
+  id          String           @id @default(cuid())
   caseId      String
-  case        EmergencyCase @relation(fields: [caseId], references: [id])
+  case        EmergencyCase    @relation(fields: [caseId], references: [id])
   ambulanceId String
-  ambulance   Ambulance @relation(fields: [ambulanceId], references: [id])
+  ambulance   Ambulance        @relation(fields: [ambulanceId], references: [id])
   status      AssignmentStatus @default(PENDING)
-  offeredAt   DateTime @default(now())
+  offeredAt   DateTime         @default(now())
   respondedAt DateTime?
   respondedBy String?
   reason      String?
+
   @@index([caseId])
 }
 
 model Hospital {
-  id        String @id @default(cuid())
+  id        String          @id @default(cuid())
   name      String
   services  String[]
   users     User[]
   wards     Ward[]
   cases     EmergencyCase[]
   preAlerts PreAlert[]
+  staffProfiles StaffProfile[]
 }
 
 model Ward {
-  id         String @id @default(cuid())
+  id         String   @id @default(cuid())
   hospitalId String
   hospital   Hospital @relation(fields: [hospitalId], references: [id])
   name       String
   beds       Bed[]
+  staffingProfiles WardStaffingProfile[]
+  shifts           Shift[]
 }
 
 model Bed {
-  id                String @id @default(cuid())
+  id                String       @id @default(cuid())
   wardId            String
-  ward              Ward @relation(fields: [wardId], references: [id])
+  ward              Ward         @relation(fields: [wardId], references: [id])
   label             String
   readiness         BedReadiness @default(UNAVAILABLE)
-  staffed           Boolean @default(false)
+  staffed           Boolean      @default(false)
   responsiblePerson String?
   lastConfirmedAt   DateTime?
-  updatedAt         DateTime @updatedAt
+  updatedAt         DateTime     @updatedAt
 }
 
 model PreAlert {
-  id                 String @id @default(cuid())
+  id                 String        @id @default(cuid())
   caseId             String
   case               EmergencyCase @relation(fields: [caseId], references: [id])
   hospitalId         String
-  hospital           Hospital @relation(fields: [hospitalId], references: [id])
+  hospital           Hospital      @relation(fields: [hospitalId], references: [id])
   requiredService    String
   clinicalSummary    String
   priority           Priority
   etaMinutes         Int?
-  status             AlertStatus @default(PENDING)
-  sentAt             DateTime @default(now())
+  status             AlertStatus   @default(PENDING)
+  sentAt             DateTime      @default(now())
   deliveredAt        DateTime?
   acknowledgedAt     DateTime?
   acknowledgedBy     String?
   receivingClinician String?
   bedId              String?
-  escalationLevel    Int @default(0)
+  escalationLevel    Int           @default(0)
 }
 
 model LocationPing {
-  id             String @id @default(cuid())
+  id             String         @id @default(cuid())
   caseId         String?
   case           EmergencyCase? @relation(fields: [caseId], references: [id])
   ambulanceId    String?
@@ -172,26 +270,130 @@ model LocationPing {
   lng            Float
   accuracyMeters Float?
   recordedAt     DateTime
-  createdAt      DateTime @default(now())
+  createdAt      DateTime       @default(now())
 }
 
 model AuditLog {
-  id         String @id @default(cuid())
-  actorId    String?
-  actor      User? @relation(fields: [actorId], references: [id])
-  action     String
-  entity     String
-  entityId   String
-  before     Json?
-  after      Json?
-  reason     String?
-  requestId  String?
-  eventTime  DateTime @default(now())
-  uploadTime DateTime @default(now())
+  id           String    @id @default(cuid())
+  actorId      String?
+  actor        User?     @relation(fields: [actorId], references: [id])
+  action       String
+  entity       String
+  entityId     String
+  before       Json?
+  after        Json?
+  reason       String?
+  requestId    String?
+  reviewStatus String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  reviewNote   String?
+  eventTime    DateTime  @default(now())
+  uploadTime   DateTime  @default(now())
+
   @@index([entity, entityId])
+  @@index([action, reviewStatus])
+}
+
+model MfaRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
 }
 
 model CaseCounter {
   region String @id
   value  Int    @default(0)
+}
+
+// ── BE-HOSP-03: Staff and shift management ───────────────────────────────────
+
+// Extended staff profile linked to a User account
+model StaffProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id])
+  hospitalId       String
+  hospital         Hospital @relation(fields: [hospitalId], references: [id])
+  professionalCategory String          // e.g. "REGISTERED_NURSE", "DOCTOR", "PARAMEDIC"
+  skills           String[]            // e.g. ["ICU", "TRAUMA", "PAEDIATRICS"]
+  registrationNumber String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  shiftAssignments ShiftAssignment[]
+  availability     StaffAvailability[]
+
+  @@index([hospitalId])
+}
+
+// Versioned minimum-cover requirement per ward — approved by named authority
+model WardStaffingProfile {
+  id               String   @id @default(cuid())
+  wardId           String
+  ward             Ward     @relation(fields: [wardId], references: [id])
+  minimumCover     Int                 // Minimum number of staff required
+  requiredSkills   String[]            // Skills that must be present
+  approvingAuthority String            // Name/role of the person who approved
+  approvedBy       String?             // userId of approver (nullable for imported records)
+  effectiveFrom    DateTime
+  effectiveTo      DateTime?           // null = currently active
+  notes            String?
+  createdAt        DateTime @default(now())
+
+  @@index([wardId])
+}
+
+// A defined shift slot on a ward
+model Shift {
+  id          String    @id @default(cuid())
+  wardId      String
+  ward        Ward      @relation(fields: [wardId], references: [id])
+  shiftType   ShiftType
+  startTime   DateTime
+  endTime     DateTime
+  date        DateTime  @db.Date
+  createdBy   String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  assignments ShiftAssignment[]
+
+  @@index([wardId, date])
+}
+
+// A staff member rostered onto a shift
+model ShiftAssignment {
+  id             String       @id @default(cuid())
+  shiftId        String
+  shift          Shift        @relation(fields: [shiftId], references: [id])
+  staffProfileId String
+  staffProfile   StaffProfile @relation(fields: [staffProfileId], references: [id])
+  assignedBy     String
+  assignedAt     DateTime     @default(now())
+  checkedInAt    DateTime?
+  checkedOutAt   DateTime?
+  notes          String?
+
+  @@unique([shiftId, staffProfileId])
+  @@index([shiftId])
+  @@index([staffProfileId])
+}
+
+// Point-in-time availability record for a staff member (on-ward only)
+model StaffAvailability {
+  id             String                  @id @default(cuid())
+  staffProfileId String
+  staffProfile   StaffProfile            @relation(fields: [staffProfileId], references: [id])
+  status         StaffAvailabilityStatus
+  reason         String?                 // Required for ON_APPROVED_BREAK
+  recordedBy     String
+  recordedAt     DateTime                @default(now())
+
+  @@index([staffProfileId])
 }

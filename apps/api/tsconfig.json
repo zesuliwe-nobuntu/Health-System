@@ -1,1 +1,17 @@
-﻿{ "extends": "../../tsconfig.base.json", "compilerOptions": { "outDir": "dist", "rootDir": ".", "baseUrl": "." }, "include": ["src", "prisma"] }
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "outDir": "dist",
+    "rootDir": ".",
+    "types": ["node", "jest"],
+    "paths": {
+      "@nestjs/common": ["./node_modules/@nestjs/common", "../../node_modules/@nestjs/common"],
+      "@nestjs/common/*": ["./node_modules/@nestjs/common/*", "../../node_modules/@nestjs/common/*"],
+      "@nestjs/core": ["./node_modules/@nestjs/core", "../../node_modules/@nestjs/core"],
+      "@nestjs/core/*": ["./node_modules/@nestjs/core/*", "../../node_modules/@nestjs/core/*"]
+    }
+  },
+  "include": ["src", "prisma"]
+}
