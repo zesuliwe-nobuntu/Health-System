@@ -1,4 +1,4 @@
-﻿import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
+﻿import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/common';
 import { Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { URL } from 'url';
@@ -22,8 +22,9 @@ function buildConnection(maxRetries: number | null) {
 }
 
 @Injectable()
-export class NotificationsProcessor implements OnModuleInit {
+export class NotificationsProcessor implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Notifications');
+  private worker?: Worker;
 
   constructor(
     private prisma: PrismaService,
@@ -33,7 +34,7 @@ export class NotificationsProcessor implements OnModuleInit {
 
   onModuleInit() {
     const connection = buildConnection(null);
-    new Worker(
+    this.worker = new Worker(
       'ack-escalation',
       async (job) => {
         const { caseId, assignmentId, kind } = job.data as any;
@@ -99,5 +100,9 @@ export class NotificationsProcessor implements OnModuleInit {
       { connection },
     );
     this.logger.log('Escalation worker started');
+  }
+
+  async onModuleDestroy() {
+    await this.worker?.close();
   }
 }
