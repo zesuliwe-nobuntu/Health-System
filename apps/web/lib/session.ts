@@ -46,10 +46,17 @@ export function readSession(): AuthSession | null {
   if (!accessToken || !refreshToken || !savedUser) return null;
 
   try {
+    const user = JSON.parse(savedUser) as StaffUser;
+    // Remove old browser-only demo sessions left by earlier development builds.
+    if (user.id.startsWith('mock-')) {
+      clearSession();
+      return null;
+    }
+
     return {
       accessToken,
       refreshToken,
-      user: JSON.parse(savedUser) as StaffUser,
+      user,
     };
   } catch {
     clearSession();

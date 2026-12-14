@@ -10,12 +10,11 @@ type StaffNavBarProps = {
   brandHref: string;
   currentPath: string;
   open: boolean;
-  demoMode?: boolean;
   onClose: () => void;
 };
 
 // Shared responsive navigation for staff workspaces. The parent layout owns the menu button.
-export function StaffNavBar({ items, sectionLinks = [], brandHref, currentPath, open, demoMode = false, onClose }: StaffNavBarProps) {
+export function StaffNavBar({ items, sectionLinks = [], brandHref, currentPath, open, onClose }: StaffNavBarProps) {
   return <>
     {open && <button type="button" aria-label="Close navigation menu" className="fixed inset-0 z-30 bg-care-navy/40 lg:hidden" onClick={onClose} />}
     <aside aria-label="Workspace navigation" className={`fixed inset-y-0 left-0 z-40 flex w-[272px] flex-col bg-care-navy text-white transition-transform duration-200 lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
@@ -53,7 +52,7 @@ export function StaffNavBar({ items, sectionLinks = [], brandHref, currentPath, 
       </nav>
 
       <div className="mt-auto space-y-3 border-t border-white/10 px-5 py-5 text-xs leading-5 text-care-lightText/70">
-        {demoMode ? <StatusBadge tone="warning">Demo session · mock data</StatusBadge> : <StatusBadge tone="success">Authorized staff</StatusBadge>}
+        <StatusBadge tone="success">Authorized staff</StatusBadge>
         <p>Human-led emergency coordination</p>
       </div>
     </aside>

@@ -1,19 +1,31 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { MockDispatchWorkspace } from '../../../components/cases/MockDispatchWorkspace';
+import { Role } from '@ecp/shared-types';
+import { ensureFreshSession } from '../../../lib/api';
 import { readSession } from '../../../lib/session';
+import { LiveDispatchWorkspace } from '../../../components/cases/LiveDispatchWorkspace';
 
 export default function DispatchPage() {
-  const [isDemo, setIsDemo] = useState(false);
-  const [sessionChecked, setSessionChecked] = useState(false);
+  const [state, setState] = useState<'checking' | 'signed-out' | 'forbidden' | 'ready'>('checking');
+  const [role, setRole] = useState<Role | null>(null);
 
   useEffect(() => {
-    setIsDemo(Boolean(readSession()?.user.id.startsWith('mock-')));
-    setSessionChecked(true);
+    let active = true;
+    const session = readSession();
+    if (!session) { setState('signed-out'); return () => { active = false; }; }
+    const accept = () => {
+      if (!active) return;
+      const allowed = [Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR].includes(session.user.role);
+      setRole(session.user.role);
+      setState(allowed ? 'ready' : 'forbidden');
+    };
+    void ensureFreshSession().then((fresh) => { if (!active) return; if (fresh) accept(); else setState('signed-out'); });
+    return () => { active = false; };
   }, []);
 
-  if (!sessionChecked) return <p className="text-sm text-care-muted" aria-live="polite">Opening dispatch…</p>;
-  if (!isDemo) return <p className="rounded-xl border border-care-border bg-white p-5 text-sm text-care-muted">Live dispatch management will be available when the connected dispatch APIs are enabled.</p>;
-  return <MockDispatchWorkspace />;
+  if (state === 'checking') return <p className="text-sm text-care-muted" aria-live="polite">Opening dispatch…</p>;
+  if (state === 'signed-out') return <p className="rounded-xl border border-care-border bg-white p-5 text-sm text-care-muted">Sign in with a staff account to open dispatch.</p>;
+  if (state === 'forbidden' || !role) return <p role="alert" className="rounded-xl border border-care-border bg-white p-5 text-sm text-care-muted">Your role cannot access dispatch assignment.</p>;
+  return <LiveDispatchWorkspace role={role} />;
 }
