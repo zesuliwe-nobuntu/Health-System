@@ -1,4 +1,3 @@
-import { BedModule } from './bed/bed.module';
 import { Module, MiddlewareConsumer } from '@nestjs/common';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
@@ -12,6 +11,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { HospitalModule } from './hospital/hospital.module';
 import { StaffingModule } from './staffing/staffing.module';
+import { CareTasksModule } from './care-tasks/care-tasks.module';
 import { CommonModule } from './common/common.module';
 import { IdempotencyMiddleware } from './common/idempotency.middleware';
 import { HealthController } from './health.controller';
@@ -30,6 +30,8 @@ import { HealthController } from './health.controller';
     LocationModule,
     HospitalModule,
     StaffingModule,
+    CareTasksModule,
+    CommonModule,
     CommonModule,
     BedModule,
   ],

@@ -19,8 +19,9 @@ export class EscalationService implements OnModuleDestroy {
     caseId: string;
     assignmentId?: string;
     preAlertId?: string;
+    careTaskId?: string;
     ownerId: string | null;
-    kind: 'CREW_ASSIGNMENT' | 'HOSPITAL_PREALERT';
+    kind: 'CREW_ASSIGNMENT' | 'HOSPITAL_PREALERT' | 'CARE_TASK_OVERDUE';
   }) {
     try {
       const job = await this.queue.add(

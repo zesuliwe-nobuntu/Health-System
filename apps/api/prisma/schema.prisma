@@ -92,6 +92,13 @@ enum AlertStatus {
   FAILED
 }
 
+enum CareTaskStatus {
+  DUE
+  COMPLETED
+  OVERDUE
+  DEFERRED
+}
+
 model User {
   id               String            @id @default(cuid())
   email            String            @unique
@@ -157,6 +164,7 @@ model EmergencyCase {
   assignments         DispatchAssignment[]
   preAlerts           PreAlert[]
   locations           LocationPing[]
+  careTasks           CareTask[]
 }
 
 model CaseEvent {
