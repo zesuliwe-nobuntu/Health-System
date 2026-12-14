@@ -5,7 +5,7 @@ import { BedReadiness } from '@prisma/client';
 
 @Injectable()
 export class BedService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async getBedsByWard(wardId: string) {
     const ward = await this.prisma.ward.findUnique({ where: { id: wardId } });
@@ -21,16 +21,18 @@ export class BedService {
     const bed = await this.prisma.bed.findUnique({ where: { id: bedId } });
     if (!bed) throw new NotFoundException('Bed not found');
 
-    // Acceptance Criteria: Cannot be READY without staff
-    if (dto.readiness === BedReadiness.READY && dto.staffed === false) {
+    // Validate the final state so partial updates cannot leave a READY bed unstaffed.
+    const nextReadiness = dto.readiness ?? bed.readiness;
+    const nextStaffed = dto.staffed ?? bed.staffed;
+    if (nextReadiness === BedReadiness.READY && !nextStaffed) {
       throw new BadRequestException('A space cannot be marked ready without assigned staff');
     }
 
     return this.prisma.bed.update({
       where: { id: bedId },
       data: {
-        readiness: dto.readiness,
-        staffed: dto.staffed ?? bed.staffed,
+        readiness: nextReadiness,
+        staffed: nextStaffed,
         responsiblePerson: dto.responsiblePerson ?? bed.responsiblePerson,
         lastConfirmedAt: new Date(),
       },

@@ -4,6 +4,7 @@ import { AuditController } from './audit.controller';
 
 @Global()
 @Module({
+  imports: [],
   controllers: [AuditController],
   providers: [AuditService],
   exports: [AuditService],
