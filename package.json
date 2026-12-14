@@ -11,6 +11,9 @@
     "dev:api": "npm run start:dev -w apps/api",
     "dev:web": "npm run dev -w apps/web",
     "dev:mobile": "npm run start -w apps/mobile",
+    "lint:web": "npm run lint -w apps/web",
+    "typecheck:web": "npm run typecheck -w apps/web",
+    "pretest": "npm run build -w packages/shared-types",
     "build": "npm run build -w packages/shared-types && npm run build -w apps/api",
     "test": "npm run test -w apps/api",
     "db:migrate": "npm run prisma:migrate -w apps/api",
@@ -33,5 +36,9 @@
     "@nestjs/core": "^10.4.0",
     "@nestjs/schematics": "^12.0.17",
     "rxjs": "7.8.1"
+  },
+  "dependencies": {
+    "react": "18.2.0",
+    "react-dom": "18.2.0"
   }
 }

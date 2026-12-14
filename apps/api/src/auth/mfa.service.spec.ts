@@ -20,6 +20,11 @@ describe('MfaService', () => {
   const audit = { record: jest.fn() };
 
   beforeEach(async () => {
+    // Reset mock implementations too, so one test cannot leave JWT behavior for the next.
+    jest.resetAllMocks();
+    jwt.sign.mockReturnValue('chal-token');
+    prisma.$transaction.mockImplementation(async (ops: any[]) => Promise.all(ops));
+
     const mod = await Test.createTestingModule({
       providers: [
         MfaService,
@@ -30,7 +35,6 @@ describe('MfaService', () => {
       ],
     }).compile();
     service = mod.get(MfaService);
-    jest.clearAllMocks();
   });
 
   it('enrol returns a secret and otpauth URL, stores secret encrypted', async () => {

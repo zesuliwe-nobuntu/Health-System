@@ -1,5 +1,5 @@
 ﻿@tailwind base;
 @tailwind components;
 @tailwind utilities;
-body { @apply bg-slate-950 text-slate-100; }
-.card { @apply bg-slate-900 border border-slate-800 rounded-xl p-4; }
+body { @apply bg-care-canvas text-care-ink; }
+.card { @apply bg-care-surface border border-care-border rounded-xl p-4; }
