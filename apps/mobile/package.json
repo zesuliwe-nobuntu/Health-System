@@ -3,7 +3,13 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start --go",
+<<<<<<< HEAD
     "typecheck": "tsc --noEmit -p tsconfig.json"
+=======
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "jest",
+    "lint": "expo lint"
+>>>>>>> origin/main
   },
   "dependencies": {
     "@ecp/shared-types": "*",
@@ -24,7 +30,17 @@
     "zustand": "^4.5.7"
   },
   "devDependencies": {
+<<<<<<< HEAD
     "@types/react": "~19.3.0",
     "typescript": "~5.3.3"
+=======
+    "@react-native/jest-preset": "^0.88.2",
+    "@types/jest": "^29.5.14",
+    "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
+    "eslint-import-resolver-typescript": "^3.10.1",
+    "typescript": "~6.0.3"
+>>>>>>> origin/main
   }
 }

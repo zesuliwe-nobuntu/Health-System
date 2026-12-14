@@ -1,1 +1,1 @@
-﻿{ "expo": { "name": "ECP", "slug": "ecp", "version": "0.1.0", "plugins": ["expo-location", "expo-notifications"] } }
+{ "expo": { "name": "ECP", "slug": "ecp", "version": "0.1.0", "plugins": ["expo-location", "expo-notifications"] } }

@@ -4,9 +4,20 @@
     "strict": true,
     "ignoreDeprecations": "6.0",
     "baseUrl": ".",
+    "ignoreDeprecations": "6.0",
+    "types": ["jest"],
     "paths": {
+<<<<<<< HEAD
       "@/*": ["src/*"],
       "@ecp/shared-types": ["../../packages/shared-types/src/index.ts"]
+=======
+      "@/*": [
+        "src/*"
+      ],
+      "@ecp/shared-types": [
+        "../../packages/shared-types/src/index.ts"
+      ]
+>>>>>>> origin/main
     }
   },
   "include": [

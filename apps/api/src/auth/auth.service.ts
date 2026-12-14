@@ -5,11 +5,20 @@ import { PrismaService } from '../prisma/prisma.service';
 @Injectable()
 export class AuthService {
   constructor(private prisma: PrismaService, private jwt: JwtService) {}
-  async login(email: string, password: string) {
+    async login(email: string, password: string) {
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user || !user.active || !(await bcrypt.compare(password, user.passwordHash))) {
       throw new UnauthorizedException({ code: 'BAD_CREDENTIALS', message: 'Invalid credentials' });
     }
+    if (user.mfaEnabled) {
+      // Defer to MFA challenge; the caller (AuthController) handles issuing the challenge
+      return { mfaRequired: true as const, userId: user.id };
+    }
+    return this.issue(user);
+  }
+  async issueForUser(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !user.active) throw new UnauthorizedException({ code: 'NO_USER', message: 'User not found' });
     return this.issue(user);
   }
   private issue(user: any) {
