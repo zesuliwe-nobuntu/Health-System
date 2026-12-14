@@ -326,6 +326,8 @@ model CareTask {
   // Missing-record flag — flagged for review, not treated as proof of no care
   flaggedForReview Boolean        @default(false)
   flagNote         String?
+  // Separate escalation flag — set by the overdue timer, never cleared by manual flagging
+  escalated        Boolean        @default(false)
   // Timestamps (event time vs upload time, per proposal)
   eventTime        DateTime       @default(now())
   uploadTime       DateTime       @default(now())

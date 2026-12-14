@@ -7,6 +7,7 @@ import {
   CreateCareTaskDto,
   DeferCareTaskDto,
   FlagForReviewDto,
+  TaskStatus,
   UpdateCareTaskDto,
 } from './dto/care-task.dto';
 
@@ -22,26 +23,24 @@ export class CareTasksService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    // Run overdue check every 60 seconds
     this.overdueTimer = setInterval(() => this.markOverdueAndEscalate(), 60_000);
   }
 
   onModuleDestroy() {
     if (this.overdueTimer) clearInterval(this.overdueTimer);
-  }  // ── CRUD ────────────────────────────────────────────────────────────────────
+  }
+
+  // ── CRUD ────────────────────────────────────────────────────────────────────
 
   async createTask(dto: CreateCareTaskDto, actor: { id: string; role: string }) {
-    // Validate ward exists
     const ward = await this.prisma.ward.findUnique({ where: { id: dto.wardId } });
     if (!ward) throw new NotFoundException({ code: 'WARD_NOT_FOUND', message: 'Ward not found' });
 
-    // Validate case exists if provided
     if (dto.caseId) {
       const c = await this.prisma.emergencyCase.findUnique({ where: { id: dto.caseId } });
       if (!c) throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
     }
 
-    // Validate assignee exists
     const assignee = await this.prisma.user.findUnique({ where: { id: dto.assigneeId } });
     if (!assignee) throw new NotFoundException({ code: 'ASSIGNEE_NOT_FOUND', message: 'Assignee not found' });
 
@@ -75,14 +74,15 @@ export class CareTasksService implements OnModuleInit, OnModuleDestroy {
     return task;
   }
 
-  async listTasksForWard(wardId: string, status?: string) {
+  async listTasksForWard(wardId: string, status?: TaskStatus) {
     const ward = await this.prisma.ward.findUnique({ where: { id: wardId } });
     if (!ward) throw new NotFoundException({ code: 'WARD_NOT_FOUND', message: 'Ward not found' });
 
+    // status is validated by the controller DTO — no cast needed
     return this.prisma.careTask.findMany({
       where: {
         wardId,
-        ...(status ? { status: status as any } : {}),
+        ...(status ? { status } : {}),
       },
       orderBy: { dueAt: 'asc' },
     });
@@ -146,11 +146,7 @@ export class CareTasksService implements OnModuleInit, OnModuleDestroy {
 
     const updated = await this.prisma.careTask.update({
       where: { id },
-      data: {
-        status: 'COMPLETED',
-        outcome: dto.outcome,
-        completedAt,
-      },
+      data: { status: 'COMPLETED', outcome: dto.outcome, completedAt },
     });
 
     await this.audit.record({
@@ -173,19 +169,15 @@ export class CareTasksService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException({ code: 'TASK_COMPLETED', message: 'Cannot defer a completed task' });
     }
 
-    // Default new due time: 2 hours from now
+    // Multiple deferrals are permitted (e.g. repeated CT delays) but each one is audited
+    // so the full deferral chain is preserved in the audit log.
     const newDueAt = dto.newDueAt
       ? new Date(dto.newDueAt)
       : new Date(Date.now() + 2 * 60 * 60 * 1000);
 
     const updated = await this.prisma.careTask.update({
       where: { id },
-      data: {
-        status: 'DEFERRED',
-        deferralReason: dto.deferralReason,
-        deferredAt: new Date(),
-        dueAt: newDueAt,
-      },
+      data: { status: 'DEFERRED', deferralReason: dto.deferralReason, deferredAt: new Date(), dueAt: newDueAt },
     });
 
     await this.audit.record({
@@ -193,7 +185,8 @@ export class CareTasksService implements OnModuleInit, OnModuleDestroy {
       action: 'CARE_TASK_DEFERRED',
       entity: 'CareTask',
       entityId: id,
-      before: { status: task.status, dueAt: task.dueAt },
+      // Preserve the prior deferral reason in the before snapshot so the chain is queryable
+      before: { status: task.status, dueAt: task.dueAt, deferralReason: task.deferralReason },
       after: { status: 'DEFERRED', deferralReason: dto.deferralReason, newDueAt },
     });
 
@@ -204,6 +197,8 @@ export class CareTasksService implements OnModuleInit, OnModuleDestroy {
     const task = await this.prisma.careTask.findUnique({ where: { id } });
     if (!task) throw new NotFoundException({ code: 'TASK_NOT_FOUND', message: 'Care task not found' });
 
+    // flaggedForReview is for missing-record review only.
+    // It is kept separate from `escalated` which is set by the overdue timer.
     const updated = await this.prisma.careTask.update({
       where: { id },
       data: { flaggedForReview: true, flagNote: dto.flagNote },
@@ -225,7 +220,6 @@ export class CareTasksService implements OnModuleInit, OnModuleDestroy {
   async markOverdueAndEscalate() {
     const now = new Date();
 
-    // Mark DUE tasks whose dueAt has passed as OVERDUE
     const { count } = await this.prisma.careTask.updateMany({
       where: { status: 'DUE', dueAt: { lt: now } },
       data: { status: 'OVERDUE' },
@@ -235,44 +229,38 @@ export class CareTasksService implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`Marked ${count} care task(s) as OVERDUE`);
     }
 
-    // Escalate newly OVERDUE tasks that haven't been escalated yet
-    // We identify them by status=OVERDUE and flaggedForReview=false
-    // (flagging is reused as "escalation sent" marker here)
+    // `escalated` is the timer-only flag; `flaggedForReview` is the manual-review flag.
+    // Using separate columns means a manually flagged task still gets escalated if overdue.
     const overdue = await this.prisma.careTask.findMany({
-      where: {
-        status: 'OVERDUE',
-        flaggedForReview: false,
-      },
-      include: {
-        ward: { include: { hospital: { select: { id: true } } } },
-      },
+      where: { status: 'OVERDUE', escalated: false },
+      include: { ward: { include: { hospital: { select: { id: true } } } } },
     });
 
     for (const task of overdue) {
-      // Find the duty coordinator for the hospital to escalate to
-      const coordinator = await this.prisma.user.findFirst({
-        where: {
-          hospitalId: task.ward.hospital.id,
-          role: 'DUTY_COORDINATOR',
-          active: true,
-        },
-        select: { id: true },
-      });
+      try {
+        const coordinator = await this.prisma.user.findFirst({
+          where: { hospitalId: task.ward.hospital.id, role: 'DUTY_COORDINATOR', active: true },
+          select: { id: true },
+        });
 
-      await this.escalation.createAlert({
-        caseId: task.caseId ?? task.id,
-        careTaskId: task.id,
-        ownerId: coordinator?.id ?? null,
-        kind: 'CARE_TASK_OVERDUE',
-      });
+        await this.escalation.createAlert({
+          caseId: task.caseId ?? task.id,
+          careTaskId: task.id,
+          ownerId: coordinator?.id ?? null,
+          kind: 'CARE_TASK_OVERDUE',
+        });
 
-      // Mark as flagged so we don't re-escalate on the next tick
-      await this.prisma.careTask.update({
-        where: { id: task.id },
-        data: { flaggedForReview: true, flagNote: 'Auto-escalated: task overdue' },
-      });
+        // Mark escalated so we don't re-escalate on the next tick
+        await this.prisma.careTask.update({
+          where: { id: task.id },
+          data: { escalated: true },
+        });
 
-      this.logger.log(`Escalated overdue care task ${task.id} to coordinator ${coordinator?.id ?? 'none'}`);
+        this.logger.log(`Escalated overdue care task ${task.id} to coordinator ${coordinator?.id ?? 'none'}`);
+      } catch (err) {
+        // One failure must not block escalation of the remaining tasks
+        this.logger.error(`Failed to escalate care task ${task.id}: ${(err as Error).message}`);
+      }
     }
   }
 }

@@ -7,11 +7,16 @@ import {
   IsString,
 } from 'class-validator';
 
-const TASK_TYPES = ['ASSESSMENT', 'REVIEW', 'OBSERVATION', 'MEDICATION', 'PROCEDURE'] as const;
-const TASK_STATUSES = ['DUE', 'COMPLETED', 'OVERDUE', 'DEFERRED'] as const;
+export const TASK_TYPES    = ['ASSESSMENT', 'REVIEW', 'OBSERVATION', 'MEDICATION', 'PROCEDURE'] as const;
+export const TASK_STATUSES = ['DUE', 'COMPLETED', 'OVERDUE', 'DEFERRED'] as const;
+
+export type TaskType   = typeof TASK_TYPES[number];
+export type TaskStatus = typeof TASK_STATUSES[number];
 
 export class CreateCareTaskDto {
-  @ApiPropertyOptional({ example: 'case-cuid', description: 'Emergency case this task is linked to (optional)' })
+  // caseId is optional — tasks can exist without a linked emergency case
+  // (e.g. routine ward observations). When provided it links to the patient journey.
+  @ApiPropertyOptional({ example: 'case-cuid', description: 'Emergency case this task is linked to (optional for routine tasks)' })
   @IsOptional()
   @IsString()
   caseId?: string;
@@ -23,7 +28,7 @@ export class CreateCareTaskDto {
 
   @ApiProperty({ enum: TASK_TYPES, example: 'ASSESSMENT' })
   @IsIn(TASK_TYPES)
-  taskType!: string;
+  taskType!: TaskType;
 
   @ApiProperty({ example: 'Neurological assessment — GCS score and pupil response' })
   @IsString()
@@ -86,4 +91,11 @@ export class FlagForReviewDto {
   @IsString()
   @IsNotEmpty()
   flagNote!: string;
+}
+
+export class ListTasksQueryDto {
+  @ApiPropertyOptional({ enum: TASK_STATUSES, description: 'Filter by status' })
+  @IsOptional()
+  @IsIn(TASK_STATUSES)
+  status?: TaskStatus;
 }

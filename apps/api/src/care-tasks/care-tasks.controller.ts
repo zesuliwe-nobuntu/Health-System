@@ -20,6 +20,8 @@ import {
   CreateCareTaskDto,
   DeferCareTaskDto,
   FlagForReviewDto,
+  ListTasksQueryDto,
+  TASK_STATUSES,
   UpdateCareTaskDto,
 } from './dto/care-task.dto';
 
@@ -37,19 +39,13 @@ export class CareTasksController {
     return this.service.createTask(dto, req.user);
   }
 
-  @Get(':id')
-  @Roles(Role.CLINICIAN, Role.DUTY_COORDINATOR, Role.WARD_MANAGER, Role.HOSPITAL_RECEPTION)
-  @ApiOperation({ summary: 'Get a care task by ID' })
-  getOne(@Param('id') id: string) {
-    return this.service.getTask(id);
-  }
-
+  // Specific routes MUST come before the generic /:id route to avoid shadowing
   @Get('ward/:wardId')
   @Roles(Role.CLINICIAN, Role.DUTY_COORDINATOR, Role.WARD_MANAGER, Role.HOSPITAL_RECEPTION)
   @ApiOperation({ summary: 'List care tasks for a ward, optionally filtered by status' })
-  @ApiQuery({ name: 'status', required: false, enum: ['DUE', 'COMPLETED', 'OVERDUE', 'DEFERRED'] })
-  listForWard(@Param('wardId') wardId: string, @Query('status') status?: string) {
-    return this.service.listTasksForWard(wardId, status);
+  @ApiQuery({ name: 'status', required: false, enum: TASK_STATUSES })
+  listForWard(@Param('wardId') wardId: string, @Query() query: ListTasksQueryDto) {
+    return this.service.listTasksForWard(wardId, query.status);
   }
 
   @Get('case/:caseId')
@@ -57,6 +53,13 @@ export class CareTasksController {
   @ApiOperation({ summary: 'List care tasks linked to an emergency case' })
   listForCase(@Param('caseId') caseId: string) {
     return this.service.listTasksForCase(caseId);
+  }
+
+  @Get(':id')
+  @Roles(Role.CLINICIAN, Role.DUTY_COORDINATOR, Role.WARD_MANAGER, Role.HOSPITAL_RECEPTION)
+  @ApiOperation({ summary: 'Get a care task by ID' })
+  getOne(@Param('id') id: string) {
+    return this.service.getTask(id);
   }
 
   @Patch(':id')
@@ -75,7 +78,7 @@ export class CareTasksController {
 
   @Patch(':id/defer')
   @Roles(Role.CLINICIAN, Role.DUTY_COORDINATOR)
-  @ApiOperation({ summary: 'Defer a care task — requires a reason' })
+  @ApiOperation({ summary: 'Defer a care task — requires a reason; each deferral is audited' })
   defer(@Param('id') id: string, @Body() dto: DeferCareTaskDto, @Req() req: any) {
     return this.service.deferTask(id, dto, req.user);
   }

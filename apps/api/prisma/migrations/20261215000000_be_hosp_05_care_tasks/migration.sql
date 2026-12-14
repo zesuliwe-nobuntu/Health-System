@@ -20,9 +20,12 @@ CREATE TABLE "CareTask" (
     "deferredAt"       TIMESTAMP(3),
     "flaggedForReview" BOOLEAN NOT NULL DEFAULT false,
     "flagNote"         TEXT,
+    "escalated"        BOOLEAN NOT NULL DEFAULT false,
     "eventTime"        TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "uploadTime"       TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdAt"        TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- updatedAt has no DEFAULT: Prisma's @updatedAt injects the value at the ORM layer.
+    -- Direct SQL inserts (seeds, patches) must supply this column explicitly.
     "updatedAt"        TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "CareTask_pkey" PRIMARY KEY ("id")

@@ -142,14 +142,13 @@ describe('CareTasksService (BE-HOSP-05)', () => {
   // ── Overdue detection ───────────────────────────────────────────────────────
 
   it('marks DUE tasks past their due time as OVERDUE and escalates', async () => {
-    // updateMany returns count of rows updated
     prisma.careTask.updateMany.mockResolvedValue({ count: 1 });
-    // One overdue task returned for escalation
     prisma.careTask.findMany.mockResolvedValue([
       {
         ...baseTask,
         status: 'OVERDUE',
         flaggedForReview: false,
+        escalated: false,
         ward: { hospital: { id: 'h1' } },
       },
     ]);
@@ -164,12 +163,16 @@ describe('CareTasksService (BE-HOSP-05)', () => {
     expect(escalation.createAlert).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'CARE_TASK_OVERDUE', ownerId: 'dc-1' }),
     );
+    // Sets escalated flag, not flaggedForReview
+    expect(prisma.careTask.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { escalated: true } }),
+    );
   });
 
   it('escalates with null owner when no duty coordinator found', async () => {
     prisma.careTask.updateMany.mockResolvedValue({ count: 1 });
     prisma.careTask.findMany.mockResolvedValue([
-      { ...baseTask, status: 'OVERDUE', flaggedForReview: false, ward: { hospital: { id: 'h1' } } },
+      { ...baseTask, status: 'OVERDUE', flaggedForReview: false, escalated: false, ward: { hospital: { id: 'h1' } } },
     ]);
     prisma.user.findFirst.mockResolvedValue(null);
     prisma.careTask.update.mockResolvedValue({});
@@ -179,5 +182,39 @@ describe('CareTasksService (BE-HOSP-05)', () => {
     expect(escalation.createAlert).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'CARE_TASK_OVERDUE', ownerId: null }),
     );
+  });
+
+  it('escalates a manually-flagged task because escalated and flaggedForReview are separate', async () => {
+    prisma.careTask.updateMany.mockResolvedValue({ count: 0 });
+    // flaggedForReview=true but escalated=false — should still be escalated
+    prisma.careTask.findMany.mockResolvedValue([
+      { ...baseTask, status: 'OVERDUE', flaggedForReview: true, escalated: false, ward: { hospital: { id: 'h1' } } },
+    ]);
+    prisma.user.findFirst.mockResolvedValue({ id: 'dc-1' });
+    prisma.careTask.update.mockResolvedValue({});
+
+    await service.markOverdueAndEscalate();
+
+    expect(escalation.createAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'CARE_TASK_OVERDUE' }),
+    );
+  });
+
+  it('continues escalating remaining tasks when one fails', async () => {
+    prisma.careTask.updateMany.mockResolvedValue({ count: 0 });
+    prisma.careTask.findMany.mockResolvedValue([
+      { ...baseTask, id: 'ct-fail', status: 'OVERDUE', escalated: false, flaggedForReview: false, ward: { hospital: { id: 'h1' } } },
+      { ...baseTask, id: 'ct-ok',   status: 'OVERDUE', escalated: false, flaggedForReview: false, ward: { hospital: { id: 'h1' } } },
+    ]);
+    prisma.user.findFirst.mockResolvedValue({ id: 'dc-1' });
+    escalation.createAlert
+      .mockRejectedValueOnce(new Error('Redis down'))
+      .mockResolvedValueOnce('job-2');
+    prisma.careTask.update.mockResolvedValue({});
+
+    await service.markOverdueAndEscalate();
+
+    // Second task was still escalated despite the first failing
+    expect(escalation.createAlert).toHaveBeenCalledTimes(2);
   });
 });
