@@ -197,7 +197,7 @@ describe('HospitalService (BE-HOSP-01)', () => {
     prisma.preAlert.update.mockResolvedValue({ id: 'pa1', caseId: 'c1', status: 'ACKNOWLEDGED' });
     prisma.caseEvent.create.mockResolvedValue({});
     await service.acknowledgePreAlert('pa1', { receivingClinician: 'Dr Smith' }, actor);
-    expect(escalation.acknowledgePreAlert).toHaveBeenCalledWith('c1');
+    expect(escalation.acknowledgePreAlert).toHaveBeenCalledWith('pa1');
   });
 
   // ── Issue 3: pre-alert uses duty coordinator as escalation owner ──────────

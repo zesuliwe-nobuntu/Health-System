@@ -68,6 +68,22 @@ enum BedReadiness {
   UNAVAILABLE
 }
 
+enum StaffAvailabilityStatus {
+  AVAILABLE
+  WITH_PATIENT
+  IN_PROCEDURE
+  ON_APPROVED_BREAK
+  OFF_WARD
+  UNKNOWN
+}
+
+enum ShiftType {
+  DAY
+  NIGHT
+  LONG_DAY
+  ON_CALL
+}
+
 enum AlertStatus {
   PENDING
   DELIVERED
@@ -97,6 +113,7 @@ model User {
   auditLogs        AuditLog[]
   mfaRecoveryCodes MfaRecoveryCode[]
   ownedCases       EmergencyCase[]   @relation("caseOwner")
+  staffProfile     StaffProfile?
 }
 
 model Patient {
@@ -199,6 +216,7 @@ model Hospital {
   wards     Ward[]
   cases     EmergencyCase[]
   preAlerts PreAlert[]
+  staffProfiles StaffProfile[]
 }
 
 model Ward {
@@ -207,6 +225,8 @@ model Ward {
   hospital   Hospital @relation(fields: [hospitalId], references: [id])
   name       String
   beds       Bed[]
+  staffingProfiles WardStaffingProfile[]
+  shifts           Shift[]
 }
 
 model Bed {
@@ -289,4 +309,91 @@ model MfaRecoveryCode {
 model CaseCounter {
   region String @id
   value  Int    @default(0)
+}
+
+// ── BE-HOSP-03: Staff and shift management ───────────────────────────────────
+
+// Extended staff profile linked to a User account
+model StaffProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id])
+  hospitalId       String
+  hospital         Hospital @relation(fields: [hospitalId], references: [id])
+  professionalCategory String          // e.g. "REGISTERED_NURSE", "DOCTOR", "PARAMEDIC"
+  skills           String[]            // e.g. ["ICU", "TRAUMA", "PAEDIATRICS"]
+  registrationNumber String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  shiftAssignments ShiftAssignment[]
+  availability     StaffAvailability[]
+
+  @@index([hospitalId])
+}
+
+// Versioned minimum-cover requirement per ward — approved by named authority
+model WardStaffingProfile {
+  id               String   @id @default(cuid())
+  wardId           String
+  ward             Ward     @relation(fields: [wardId], references: [id])
+  minimumCover     Int                 // Minimum number of staff required
+  requiredSkills   String[]            // Skills that must be present
+  approvingAuthority String            // Name/role of the person who approved
+  approvedBy       String?             // userId of approver (nullable for imported records)
+  effectiveFrom    DateTime
+  effectiveTo      DateTime?           // null = currently active
+  notes            String?
+  createdAt        DateTime @default(now())
+
+  @@index([wardId])
+}
+
+// A defined shift slot on a ward
+model Shift {
+  id          String    @id @default(cuid())
+  wardId      String
+  ward        Ward      @relation(fields: [wardId], references: [id])
+  shiftType   ShiftType
+  startTime   DateTime
+  endTime     DateTime
+  date        DateTime  @db.Date
+  createdBy   String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  assignments ShiftAssignment[]
+
+  @@index([wardId, date])
+}
+
+// A staff member rostered onto a shift
+model ShiftAssignment {
+  id             String       @id @default(cuid())
+  shiftId        String
+  shift          Shift        @relation(fields: [shiftId], references: [id])
+  staffProfileId String
+  staffProfile   StaffProfile @relation(fields: [staffProfileId], references: [id])
+  assignedBy     String
+  assignedAt     DateTime     @default(now())
+  checkedInAt    DateTime?
+  checkedOutAt   DateTime?
+  notes          String?
+
+  @@unique([shiftId, staffProfileId])
+  @@index([shiftId])
+  @@index([staffProfileId])
+}
+
+// Point-in-time availability record for a staff member (on-ward only)
+model StaffAvailability {
+  id             String                  @id @default(cuid())
+  staffProfileId String
+  staffProfile   StaffProfile            @relation(fields: [staffProfileId], references: [id])
+  status         StaffAvailabilityStatus
+  reason         String?                 // Required for ON_APPROVED_BREAK
+  recordedBy     String
+  recordedAt     DateTime                @default(now())
+
+  @@index([staffProfileId])
 }
