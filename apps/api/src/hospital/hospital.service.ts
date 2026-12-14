@@ -1,4 +1,4 @@
-﻿import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -352,11 +352,7 @@ export class HospitalService {
     });
 
     this.realtime.emitToRoom('hospital:' + dto.hospitalId, 'prealert.created', p);
-<<<<<<< HEAD
-    await this.escalation.createAlert({ caseId, ownerId: dutyCoordinator?.id ?? null, kind: 'HOSPITAL_PREALERT' });
-=======
-    await this.escalation.createAlert({ caseId, preAlertId: p.id, ownerId: null, kind: 'HOSPITAL_PREALERT' });
->>>>>>> origin/main
+await this.escalation.createAlert({ caseId, preAlertId: p.id, ownerId: dutyCoordinator?.id ?? null, kind: 'HOSPITAL_PREALERT' });
     return p;
   }
   async acknowledgePreAlert(id: string, body: { receivingClinician: string; bedId?: string }, actor: { id: string; role: string }) {
@@ -365,11 +361,7 @@ export class HospitalService {
     const updated = await this.prisma.preAlert.update({ where: { id }, data: { status: 'ACKNOWLEDGED', acknowledgedAt: new Date(), acknowledgedBy: actor.id, receivingClinician: body.receivingClinician, bedId: body.bedId } });
     await this.prisma.caseEvent.create({ data: { caseId: p.caseId, type: 'PREALERT_ACKNOWLEDGED', authorId: actor.id, eventTime: new Date(), payload: { receivingClinician: body.receivingClinician } } });
     await this.audit.record({ actorId: actor.id, action: 'PREALERT_ACK', entity: 'PreAlert', entityId: id });
-<<<<<<< HEAD
-    await this.escalation.acknowledgePreAlert(p.caseId);
-=======
     await this.escalation.acknowledgePreAlert(id);
->>>>>>> origin/main
     this.realtime.emitToRoom('case:' + p.caseId, 'prealert.acknowledged', updated);
     this.realtime.emitToRoom('dispatch', 'prealert.acknowledged', updated);
     return updated;
