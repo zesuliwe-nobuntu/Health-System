@@ -11,6 +11,33 @@ import {
   StyleSheet,
 } from 'react-native';
 
+  function ObservationInput({
+    label,
+    value,
+    onChangeText,
+    placeholder,
+    decimal = false,
+  }: {
+    label: string;
+    value: string;
+    onChangeText: (value: string) => void;
+    placeholder: string;
+    decimal?: boolean;
+  }) {
+    return (
+      <View style={styles.field}>
+        <Text style={styles.label}>{label}</Text>
+        <TextInput
+          style={styles.input}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          keyboardType={decimal ? 'decimal-pad' : 'number-pad'}
+        />
+      </View>
+    );
+  }
+
 export default function ClinicalObservationsScreen() {
   const [systolic, setSystolic] = useState('');
   const [diastolic, setDiastolic] = useState('');
@@ -61,32 +88,6 @@ export default function ClinicalObservationsScreen() {
     );
   }
 
-  function ObservationInput({
-    label,
-    value,
-    onChangeText,
-    placeholder,
-    decimal = false,
-  }: {
-    label: string;
-    value: string;
-    onChangeText: (value: string) => void;
-    placeholder: string;
-    decimal?: boolean;
-  }) {
-    return (
-      <View style={styles.field}>
-        <Text style={styles.label}>{label}</Text>
-        <TextInput
-          style={styles.input}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          keyboardType={decimal ? 'decimal-pad' : 'number-pad'}
-        />
-      </View>
-    );
-  }
 
   return (
     <SafeAreaView style={styles.container}>
@@ -94,13 +95,13 @@ export default function ClinicalObservationsScreen() {
         <Text style={styles.title}>Clinical Observations</Text>
 
         <Text style={styles.description}>
-          Record the patient's clinical observations.
+          Record the patient&apos;s clinical observations.
         </Text>
 
         <View style={styles.notice}>
           <Text style={styles.noticeTitle}>Backend integration pending</Text>
           <Text style={styles.noticeText}>
-            Observations entered here are not yet saved to the patient's
+            Observations entered here are not yet saved to the patient&apos;s
             emergency case. Do not use this screen as the official clinical
             record.
           </Text>

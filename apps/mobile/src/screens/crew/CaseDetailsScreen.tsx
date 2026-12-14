@@ -116,8 +116,7 @@ export default function CaseDetailsScreen({
   // using a push notification containing a caseId.
   useEffect(() => {
     if (incomingCaseId) {
-      setCaseId(incomingCaseId);
-      void loadCaseDetails(incomingCaseId);
+      setTimeout(() => { void loadCaseDetails(incomingCaseId); }, 0);
     }
   }, [incomingCaseId]);
 

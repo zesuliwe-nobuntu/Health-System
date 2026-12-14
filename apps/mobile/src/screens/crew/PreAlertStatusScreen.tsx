@@ -163,7 +163,7 @@ export default function PreAlertStatusScreen() {
 
             {alert.status === 'ESCALATED' && (
               <Text style={styles.warning}>
-                This pre-alert has been escalated. Follow your organisation's
+                This pre-alert has been escalated. Follow your organisation&apos;s
                 escalation procedure.
               </Text>
             )}
