@@ -14,22 +14,44 @@ import {
 } from 'react-native';
 
 import ErrorBoundary from '../components/ErrorBoundary';
+
+// Patient screens
 import PatientHomeScreen from '../screens/patient/PatientHomeScreen';
 import PatientProfileScreen from '../screens/patient/PatientProfileScreen';
 import { patientTheme } from '../screens/patient/patientTheme';
+
+// Crew authentication and dashboard
 import CrewLoginScreen from '../screens/auth/CrewLoginScreen';
 import CrewHomeScreen from '../screens/crew/CrewHomeScreen';
 
-type RootStackParamList = {
+// MOB-06: Import the five new crew screens
+import CaseDetailsScreen from '../screens/crew/CaseDetailsScreen';
+import ClinicalObservationsScreen from '../screens/crew/ClinicalObservationsScreen';
+import HospitalPreAlertScreen from '../screens/crew/HospitalPreAlertScreen';
+import PreAlertStatusScreen from '../screens/crew/PreAlertStatusScreen';
+import PatientHandoverScreen from '../screens/crew/PatientHandoverScreen';
+
+// Define all available navigation routes.
+// Each route currently takes no navigation parameters because
+// the screens collect their case IDs through their own forms.
+export type RootStackParamList = {
   Home: undefined;
   PatientHome: undefined;
   PatientProfile: undefined;
   CrewLogin: undefined;
   CrewHome: undefined;
+
+  // MOB-06 routes
+  CaseDetails: undefined;
+  ClinicalObservations: undefined;
+  HospitalPreAlert: undefined;
+  PreAlertStatus: undefined;
+  PatientHandover: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
+// First screen where users choose their application role.
 function HomeScreen({ navigation }: any) {
   return (
     <View style={styles.container}>
@@ -61,13 +83,20 @@ export default function AppNavigator() {
         <Stack.Navigator
           initialRouteName="Home"
           screenOptions={{
-            headerStyle: { backgroundColor: patientTheme.navy },
+            headerStyle: {
+              backgroundColor: patientTheme.navy,
+            },
             headerTintColor: patientTheme.surface,
-            headerTitleStyle: { fontWeight: '700' },
+            headerTitleStyle: {
+              fontWeight: '700',
+            },
             headerShadowVisible: false,
-            contentStyle: { backgroundColor: patientTheme.background },
+            contentStyle: {
+              backgroundColor: patientTheme.background,
+            },
           }}
         >
+          {/* Main application screens */}
           <Stack.Screen
             name="Home"
             component={HomeScreen}
@@ -86,6 +115,7 @@ export default function AppNavigator() {
             options={{ title: 'Optional Medical Profile' }}
           />
 
+          {/* Ambulance crew screens */}
           <Stack.Screen
             name="CrewLogin"
             component={CrewLoginScreen}
@@ -96,6 +126,39 @@ export default function AppNavigator() {
             name="CrewHome"
             component={CrewHomeScreen}
             options={{ title: 'Crew Dashboard' }}
+          />
+
+          {/* MOB-06: Case details and clinical observations */}
+          <Stack.Screen
+            name="CaseDetails"
+            component={CaseDetailsScreen}
+            options={{ title: 'Case Details' }}
+          />
+
+          <Stack.Screen
+            name="ClinicalObservations"
+            component={ClinicalObservationsScreen}
+            options={{ title: 'Clinical Observations' }}
+          />
+
+          {/* MOB-06: Hospital pre-alert and acknowledgement */}
+          <Stack.Screen
+            name="HospitalPreAlert"
+            component={HospitalPreAlertScreen}
+            options={{ title: 'Hospital Pre-alert' }}
+          />
+
+          <Stack.Screen
+            name="PreAlertStatus"
+            component={PreAlertStatusScreen}
+            options={{ title: 'Pre-alert Status' }}
+          />
+
+          {/* MOB-06: Patient handover */}
+          <Stack.Screen
+            name="PatientHandover"
+            component={PatientHandoverScreen}
+            options={{ title: 'Patient Handover' }}
           />
         </Stack.Navigator>
       </NavigationContainer>
