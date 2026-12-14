@@ -22,4 +22,8 @@ apps/api/query-db.js
 apps/api/check-db-state.ts
 apps/api/check-db-state.js
 apps/api/server.log
+<<<<<<< HEAD
 apps/api/*.txt
+=======
+apps/api/*.txt
+>>>>>>> origin/main

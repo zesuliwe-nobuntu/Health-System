@@ -2,181 +2,557 @@
 import React, { useState } from 'react';
 import {
   SafeAreaView,
+  ScrollView,
   Text,
   TextInput,
-  Button,
+  Pressable,
   View,
   Alert,
   StyleSheet,
+  ActivityIndicator,
 } from 'react-native';
-import { CaseStatus } from '@ecp/shared-types';
 
-const API = 'http://localhost:3001';
+import {
+  AmbulanceStatus,
+} from '@ecp/shared-types';
+
+import { apiRequest } from '../../services/api/client';
+import { useAuthStore } from '../../store/authStore';
 
 export default function CrewHomeScreen() {
-  const [token, setToken] = useState('');
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const user = useAuthStore((state) => state.user);
+  const logout = useAuthStore((state) => state.logout);
+
   const [caseId, setCaseId] = useState('');
   const [assignmentId, setAssignmentId] = useState('');
+  const [responding, setResponding] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
-  async function crewLogin() {
-    try {
-      const response = await fetch(`${API}/auth/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email: 'crew@ecp.test',
-          password: 'Password123!',
-        }),
-      });
+  const isLoggedIn = Boolean(accessToken && user);
 
-      const body = await response.json();
-
-      if (!response.ok) {
-        throw new Error(body.message || 'Login failed.');
-      }
-
-      setToken(body.accessToken);
-      Alert.alert('Login successful', 'Crew member authenticated.');
-    } catch (error) {
+  async function respondToAssignment(accept: boolean) {
+    if (!caseId.trim() || !assignmentId.trim()) {
       Alert.alert(
-        'Login failed',
-        error instanceof Error ? error.message : 'Something went wrong.'
+        'Missing assignment details',
+        'Please enter both the case ID and assignment ID.'
       );
+      return;
     }
-  }
 
-  async function respond(accept: boolean) {
     try {
-      const response = await fetch(
-        `${API}/dispatch/cases/${caseId}/assignments/${assignmentId}/respond`,
+      setResponding(true);
+
+      await apiRequest(
+        `/dispatch/cases/${encodeURIComponent(caseId.trim())}/assignments/${encodeURIComponent(assignmentId.trim())}/respond`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
           body: JSON.stringify({
             accept,
-            reason: accept ? undefined : 'Too far',
+            reason: accept ? undefined : 'Unable to respond to assignment',
           }),
         }
       );
 
-      if (!response.ok) {
-        throw new Error('Unable to respond to assignment.');
-      }
+      Alert.alert(
+        accept ? 'Assignment accepted' : 'Assignment declined',
+        accept
+          ? 'You have accepted this assignment.'
+          : 'You have declined this assignment.'
+      );
 
-      Alert.alert(accept ? 'Assignment accepted' : 'Assignment declined');
+      if (accept) {
+        setAssignmentId('');
+      } else {
+        setCaseId('');
+        setAssignmentId('');
+      }
     } catch (error) {
       Alert.alert(
-        'Request failed',
-        error instanceof Error ? error.message : 'Something went wrong.'
+        'Assignment response failed',
+        error instanceof Error
+          ? error.message
+          : 'Unable to respond to assignment.'
       );
+    } finally {
+      setResponding(false);
     }
   }
 
-  async function setStatus(status: CaseStatus) {
-    Alert.alert('Status sent', status);
+  async function updateAmbulanceStatus(status: AmbulanceStatus) {
+    if (!user?.ambulanceId) {
+      Alert.alert(
+        'Ambulance unavailable',
+        'Your account is not linked to an ambulance. Please contact your administrator.'
+      );
+      return;
+    }
+
+    try {
+      setUpdatingStatus(true);
+
+      await apiRequest(
+        `/dispatch/ambulances/${encodeURIComponent(user.ambulanceId)}/status`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ status }),
+        }
+      );
+
+      Alert.alert('Status updated', `Ambulance status: ${status}`);
+    } catch (error) {
+      Alert.alert(
+        'Status update failed',
+        error instanceof Error
+          ? error.message
+          : 'Unable to update ambulance status.'
+      );
+    } finally {
+      setUpdatingStatus(false);
+    }
   }
 
-  async function sendPreAlert() {
-    Alert.alert('Pre-alert sent');
+  function handleLogout() {
+    Alert.alert(
+      'Log out',
+      'Are you sure you want to log out?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Log out',
+          style: 'destructive',
+          onPress: () => {
+            logout();
+          },
+        },
+      ]
+    );
   }
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-        <Text style={styles.title}>Ambulance Crew</Text>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Dashboard header */}
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.eyebrow}>EMERGENCY CARE PLATFORM</Text>
+            <Text style={styles.title}>Crew Dashboard</Text>
+            <Text style={styles.welcome}>
+              Welcome, {user?.fullName || 'Crew Member'}
+            </Text>
+          </View>
 
-        <Text style={styles.subtitle}>Crew authentication</Text>
+          <Pressable
+            style={styles.logoutButton}
+            onPress={handleLogout}
+            accessibilityRole="button"
+            accessibilityLabel="Log out"
+          >
+            <Text style={styles.logoutText}>Log out</Text>
+          </Pressable>
+        </View>
 
-        <Button
-          title="Log in as crew"
-          onPress={crewLogin}
-        />
+        {/* Login status */}
+        <View style={styles.statusCard}>
+          <View style={styles.statusIndicator} />
+          <View style={styles.statusTextContainer}>
+            <Text style={styles.cardTitle}>Authentication</Text>
+            <Text style={styles.cardDescription}>
+              {isLoggedIn
+                ? 'You are signed in as ambulance crew.'
+                : 'You are not currently authenticated.'}
+            </Text>
+          </View>
+        </View>
 
-        {token ? (
-          <Text style={styles.success}>You are logged in.</Text>
-        ) : null}
+        {/* Crew information */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Crew information</Text>
 
-        <Text style={styles.subtitle}>Assignment details</Text>
+          <View style={styles.infoCard}>
+            <InfoRow label="Full name" value={user?.fullName} />
+            <InfoRow label="Email" value={user?.email} />
+            <InfoRow label="Crew role" value={user?.role} />
+            <InfoRow
+              label="Ambulance ID"
+              value={user?.ambulanceId || 'Not assigned'}
+            />
+          </View>
+        </View>
 
-        <TextInput
-          style={styles.input}
-          value={caseId}
-          onChangeText={setCaseId}
-          placeholder="Case ID"
-        />
+        {/* Assignment alert */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Assignment alert</Text>
 
-        <TextInput
-          style={styles.input}
-          value={assignmentId}
-          onChangeText={setAssignmentId}
-          placeholder="Assignment ID"
-        />
+          <View style={styles.assignmentCard}>
+            <Text style={styles.assignmentTitle}>
+              No live assignment feed connected
+            </Text>
+            <Text style={styles.cardDescription}>
+              Assignment notifications and automatic case delivery
+              are awaiting backend integration.
+            </Text>
 
-        <Button
-          title="Accept assignment"
-          onPress={() => respond(true)}
-          disabled={!token || !caseId || !assignmentId}
-        />
+            <View style={styles.divider} />
 
-        <Button
-          title="Decline assignment"
-          onPress={() => respond(false)}
-          disabled={!token || !caseId || !assignmentId}
-        />
+            <Text style={styles.label}>Case ID</Text>
+            <TextInput
+              style={styles.input}
+              value={caseId}
+              onChangeText={setCaseId}
+              placeholder="Enter assigned case ID"
+              placeholderTextColor="#64748B"
+              autoCapitalize="none"
+              editable={!responding}
+            />
 
-        <Text style={styles.subtitle}>Case updates</Text>
+            <Text style={styles.label}>Assignment ID</Text>
+            <TextInput
+              style={styles.input}
+              value={assignmentId}
+              onChangeText={setAssignmentId}
+              placeholder="Enter assignment ID"
+              placeholderTextColor="#64748B"
+              autoCapitalize="none"
+              editable={!responding}
+            />
 
-        <Button
-          title="Status: at scene"
-          onPress={() => setStatus(CaseStatus.AT_SCENE)}
-        />
+            <Pressable
+              style={[
+                styles.acceptButton,
+                (!isLoggedIn || responding) && styles.disabledButton,
+              ]}
+              onPress={() => respondToAssignment(true)}
+              disabled={!isLoggedIn || responding}
+              accessibilityRole="button"
+              accessibilityLabel="Accept assignment"
+            >
+              {responding ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.actionButtonText}>
+                  Accept assignment
+                </Text>
+              )}
+            </Pressable>
 
-        <Button
-          title="Status: transporting"
-          onPress={() => setStatus(CaseStatus.TRANSPORTING)}
-        />
+            <Pressable
+              style={[
+                styles.declineButton,
+                (!isLoggedIn || responding) && styles.disabledButton,
+              ]}
+              onPress={() => respondToAssignment(false)}
+              disabled={!isLoggedIn || responding}
+              accessibilityRole="button"
+              accessibilityLabel="Decline assignment"
+            >
+              <Text style={styles.actionButtonText}>
+                Decline assignment
+              </Text>
+            </Pressable>
+          </View>
+        </View>
 
-        <Button
-          title="Send pre-alert"
-          onPress={sendPreAlert}
-        />
-      </View>
+        {/* Case brief */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Case brief</Text>
+
+          <View style={styles.infoCard}>
+            <Text style={styles.cardDescription}>
+              Case information will appear here once the backend
+              provides the assigned case details.
+            </Text>
+
+            <InfoRow label="Case number" value="Awaiting assignment" />
+            <InfoRow label="Location" value="Awaiting case details" />
+            <InfoRow label="Presenting problem" value="Awaiting case details" />
+            <InfoRow label="Triage priority" value="Awaiting case details" />
+            <InfoRow label="Access hazards" value="Awaiting case details" />
+            <InfoRow label="Medical alerts" value="Awaiting case details" />
+            <InfoRow label="Destination" value="Awaiting case details" />
+            <InfoRow label="Case owner" value="Awaiting case details" />
+            <InfoRow label="Clinical contact" value="Awaiting case details" />
+          </View>
+        </View>
+
+        {/* Ambulance status */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Ambulance status</Text>
+
+          <Text style={styles.cardDescription}>
+            Update your ambulance availability and operational status.
+          </Text>
+
+          <View style={styles.statusButtons}>
+            <StatusButton
+              title="Available"
+              disabled={!isLoggedIn || updatingStatus}
+              onPress={() =>
+                updateAmbulanceStatus(AmbulanceStatus.AVAILABLE)
+              }
+            />
+
+            <StatusButton
+              title="At scene"
+              disabled={!isLoggedIn || updatingStatus}
+              onPress={() =>
+                updateAmbulanceStatus(AmbulanceStatus.AT_SCENE)
+              }
+            />
+
+            <StatusButton
+              title="Transporting"
+              disabled={!isLoggedIn || updatingStatus}
+              onPress={() =>
+                updateAmbulanceStatus(AmbulanceStatus.TRANSPORTING)
+              }
+            />
+
+            <StatusButton
+              title="At hospital"
+              disabled={!isLoggedIn || updatingStatus}
+              onPress={() =>
+                updateAmbulanceStatus(AmbulanceStatus.AT_HOSPITAL)
+              }
+            />
+          </View>
+
+          {updatingStatus && (
+            <ActivityIndicator
+              style={styles.loader}
+              color="#123047"
+            />
+          )}
+        </View>
+
+        <Text style={styles.footer}>
+          Emergency Care Platform · Ambulance Crew
+        </Text>
+      </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function InfoRow({
+  label,
+  value,
+}: {
+  label: string;
+  value?: string | null;
+}) {
+  return (
+    <View style={styles.infoRow}>
+      <Text style={styles.infoLabel}>{label}</Text>
+      <Text style={styles.infoValue}>{value || 'Not available'}</Text>
+    </View>
+  );
+}
+
+function StatusButton({
+  title,
+  onPress,
+  disabled,
+}: {
+  title: string;
+  onPress: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <Pressable
+      style={[
+        styles.statusButton,
+        disabled && styles.disabledButton,
+      ]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={`Set ambulance status to ${title}`}
+    >
+      <Text style={styles.statusButtonText}>{title}</Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 20,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F4F7FA',
   },
   content: {
-    gap: 14,
+    padding: 20,
+    paddingBottom: 40,
+    gap: 22,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  eyebrow: {
+    color: '#B58A35',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.5,
   },
   title: {
-    fontSize: 24,
-    fontWeight: 'bold',
+    color: '#123047',
+    fontSize: 27,
+    fontWeight: '800',
+    marginTop: 5,
   },
-  subtitle: {
-    fontSize: 18,
+  welcome: {
+    color: '#64748B',
+    fontSize: 14,
+    marginTop: 5,
+  },
+  logoutButton: {
+    minHeight: 48,
+    paddingHorizontal: 15,
+    justifyContent: 'center',
+    backgroundColor: '#FCE8E8',
+    borderRadius: 10,
+  },
+  logoutText: {
+    color: '#B42318',
+    fontWeight: '700',
+  },
+  section: {
+    gap: 12,
+  },
+  sectionTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#123047',
+  },
+  statusCard: {
+    backgroundColor: '#E7F5EC',
+    padding: 16,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  statusIndicator: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#16803C',
+  },
+  statusTextContainer: {
+    flex: 1,
+  },
+  cardTitle: {
+    color: '#123047',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  cardDescription: {
+    color: '#64748B',
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  infoCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    gap: 14,
+  },
+  infoRow: {
+    gap: 4,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EDF0F3',
+  },
+  infoLabel: {
+    color: '#64748B',
+    fontSize: 13,
     fontWeight: '600',
-    marginTop: 10,
+  },
+  infoValue: {
+    color: '#123047',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  assignmentCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    gap: 12,
+  },
+  assignmentTitle: {
+    color: '#123047',
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  divider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 4,
+  },
+  label: {
+    color: '#123047',
+    fontWeight: '700',
+    fontSize: 14,
   },
   input: {
+    minHeight: 54,
     borderWidth: 1,
-    borderColor: '#CCCCCC',
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    color: '#123047',
+    fontSize: 15,
+    backgroundColor: '#FFFFFF',
   },
-  success: {
-    color: 'green',
-    fontWeight: '600',
+  acceptButton: {
+    minHeight: 64,
+    borderRadius: 12,
+    backgroundColor: '#16803C',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 6,
+  },
+  declineButton: {
+    minHeight: 64,
+    borderRadius: 12,
+    backgroundColor: '#B42318',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  statusButtons: {
+    gap: 10,
+  },
+  statusButton: {
+    minHeight: 60,
+    borderRadius: 12,
+    backgroundColor: '#123047',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  disabledButton: {
+    opacity: 0.45,
+  },
+  loader: {
+    marginTop: 10,
+  },
+  footer: {
+    color: '#64748B',
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 10,
   },
 });
