@@ -78,11 +78,13 @@ function HomeScreen({ navigation }: any) {
         Select how you want to use the application.
       </Text>
 
+      {/* Allows a patient to access the emergency request flow. */}
       <Button
         title="Patient"
         onPress={() => navigation.navigate('PatientHome')}
       />
 
+      {/* Ambulance crew members must authenticate before accessing crew features. */}
       <Button
         title="Ambulance Crew"
         onPress={() => navigation.navigate('CrewLogin')}
