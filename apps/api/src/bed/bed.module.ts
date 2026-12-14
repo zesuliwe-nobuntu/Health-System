@@ -4,7 +4,7 @@ import { BedService } from './bed.service';
 import { PrismaModule } from '../prisma/prisma.module';
 
 @Module({
-  // Keep the database dependency explicit for this feature module.
+  // Keep Prisma available for BedService database access.
   imports: [PrismaModule],
   controllers: [BedController],
   providers: [BedService],
