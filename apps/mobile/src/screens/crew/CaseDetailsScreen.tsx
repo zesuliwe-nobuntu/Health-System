@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   SafeAreaView,
   ScrollView,
@@ -13,6 +13,15 @@ import {
 } from 'react-native';
 
 import { apiRequest } from '../../services/api/client';
+
+// MOB-07: Describes the optional case ID passed through navigation.
+type CaseDetailsScreenProps = {
+  route?: {
+    params?: {
+      caseId?: string;
+    };
+  };
+};
 
 type CaseDetails = {
   id?: string;
@@ -42,14 +51,22 @@ type CaseDetails = {
   }[];
 };
 
-export default function CaseDetailsScreen() {
-  const [caseId, setCaseId] = useState('');
+export default function CaseDetailsScreen({
+  route,
+}: CaseDetailsScreenProps) {
+  // Read the case ID supplied by a notification or navigation.
+  const incomingCaseId = route?.params?.caseId;
+
+  const [caseId, setCaseId] = useState(incomingCaseId ?? '');
   const [caseDetails, setCaseDetails] =
     useState<CaseDetails | null>(null);
   const [loading, setLoading] = useState(false);
 
-  async function loadCaseDetails() {
-    if (!caseId.trim()) {
+  // Load case information using the supplied or manually entered ID.
+  async function loadCaseDetails(requestedCaseId?: string) {
+    const idToLoad = (requestedCaseId ?? caseId).trim();
+
+    if (!idToLoad) {
       Alert.alert('Missing case ID', 'Please enter a case ID.');
       return;
     }
@@ -59,7 +76,7 @@ export default function CaseDetailsScreen() {
       setCaseDetails(null);
 
       const result = await apiRequest<CaseDetails>(
-        `/emergency/cases/${encodeURIComponent(caseId.trim())}`
+        `/emergency/cases/${encodeURIComponent(idToLoad)}`
       );
 
       setCaseDetails(result);
@@ -75,13 +92,21 @@ export default function CaseDetailsScreen() {
     }
   }
 
+  // MOB-07: Automatically load the correct case when opened
+  // using a push notification containing a caseId.
+  useEffect(() => {
+    if (incomingCaseId) {
+      setTimeout(() => { void loadCaseDetails(incomingCaseId); }, 0);
+    }
+  }, [incomingCaseId]);
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Case Details</Text>
 
         <Text style={styles.description}>
-          Enter the assigned case ID to view emergency information.
+          View the assigned emergency case information.
         </Text>
 
         <Text style={styles.label}>Case ID</Text>
@@ -96,7 +121,7 @@ export default function CaseDetailsScreen() {
 
         <Pressable
           style={styles.button}
-          onPress={loadCaseDetails}
+          onPress={() => loadCaseDetails()}
           disabled={loading}
         >
           {loading ? (
@@ -108,13 +133,18 @@ export default function CaseDetailsScreen() {
 
         {caseDetails && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Emergency Information</Text>
+            <Text style={styles.cardTitle}>
+              Emergency Information
+            </Text>
 
             <Info label="Case number" value={caseDetails.caseNumber} />
             <Info label="Case ID" value={caseDetails.id} />
             <Info label="Status" value={caseDetails.status} />
             <Info label="Priority" value={caseDetails.priority} />
-            <Info label="Callback number" value={caseDetails.callbackNumber} />
+            <Info
+              label="Callback number"
+              value={caseDetails.callbackNumber}
+            />
             <Info
               label="Symptoms"
               value={caseDetails.symptoms?.join(', ')}
@@ -130,7 +160,6 @@ export default function CaseDetailsScreen() {
               label="Access instructions"
               value={caseDetails.accessDirections}
             />
-
             <Info
               label="Latitude"
               value={caseDetails.latitude?.toString()}
@@ -189,7 +218,9 @@ function Info({
   return (
     <View style={styles.infoRow}>
       <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={styles.infoValue}>{value || 'Not available'}</Text>
+      <Text style={styles.infoValue}>
+        {value || 'Not available'}
+      </Text>
     </View>
   );
 }
