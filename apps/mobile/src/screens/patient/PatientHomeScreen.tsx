@@ -10,10 +10,31 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import Constants from 'expo-constants';
 import { patientCopy, PatientLanguage } from './patientCopy';
 import { patientTheme } from './patientTheme';
 
-const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3001';
+const configuredApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+const expoHost = Constants.expoConfig?.hostUri?.split(':')[0];
+const isPrivateDevelopmentHost = Boolean(
+  expoHost &&
+    /^(localhost|127(?:\.\d{1,3}){3}|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})$/.test(expoHost),
+);
+const API =
+  configuredApiUrl ||
+  (isPrivateDevelopmentHost ? `http://${expoHost}:3001` : 'http://localhost:3001');
+
+function describeRequestError(body: any, status: number) {
+  const apiError = body?.error;
+  const details = apiError?.details;
+  const detailMessage = Array.isArray(details)
+    ? details.filter((item) => typeof item === 'string').join(' ')
+    : typeof details === 'string'
+      ? details
+      : '';
+  const message = apiError?.message ?? body?.message;
+  return [message, detailMessage].filter(Boolean).join(' ') || `Request failed (HTTP ${status}).`;
+}
 
 type PatientHomeScreenProps = {
   navigation: {
@@ -87,22 +108,32 @@ export default function PatientHomeScreen({
         }),
       });
 
-      const body = await response.json();
+      const responseText = await response.text();
+      let body: any;
+      try {
+        body = responseText ? JSON.parse(responseText) : null;
+      } catch {
+        body = null;
+      }
+
       if (!response.ok) {
-        throw new Error(
-          body.message || 'Unable to request emergency assistance.'
-        );
+        throw new Error(describeRequestError(body, response.status));
+      }
+      if (!body?.data?.id || !body?.data?.caseNumber) {
+        throw new Error('The API response did not include the emergency case number.');
       }
 
       setCaseId(body.data.id);
       setCaseNumber(body.data.caseNumber);
       Alert.alert(text.helpRequested, `${text.caseNumber}: ${body.data.caseNumber}`);
     } catch (error) {
+      const message = error instanceof Error ? error.message : text.requestFailedMessage;
+      const isNetworkError = /network request failed|failed to fetch|networkerror/i.test(message);
       Alert.alert(
         text.requestFailed,
-        error instanceof Error
-          ? error.message
-          : text.requestFailedMessage
+        isNetworkError
+          ? `Cannot reach the API at ${API}. Confirm the phone and computer are on the same Wi-Fi and that port 3001 is allowed through the computer firewall.`
+          : message,
       );
     } finally {
       setLoading(false);

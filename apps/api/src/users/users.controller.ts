@@ -6,6 +6,7 @@ import { RolesGuard } from '../common/roles.guard';
 import { Role } from '@ecp/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import * as bcrypt from 'bcryptjs';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 class CreateUserDto {
   @IsEmail()
@@ -37,6 +38,8 @@ class RegisterFcmTokenDto {
 }
 
 @Controller('users')
+@ApiTags('Users')
+@ApiBearerAuth()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 export class UsersController {
   constructor(private prisma: PrismaService) {}
@@ -46,6 +49,17 @@ export class UsersController {
   list() {
     return this.prisma.user.findMany({
       select: { id: true, email: true, fullName: true, role: true, active: true, hospitalId: true, ambulanceId: true },
+    });
+  }
+
+  @Get('call-handlers')
+  @Roles(Role.CLINICAL_SUPERVISOR, Role.SYSTEM_ADMIN)
+  @ApiOperation({ summary: 'List active call handlers available for case reassignment' })
+  listCallHandlers() {
+    return this.prisma.user.findMany({
+      where: { role: Role.CALL_HANDLER, active: true },
+      select: { id: true, fullName: true },
+      orderBy: { fullName: 'asc' },
     });
   }
 

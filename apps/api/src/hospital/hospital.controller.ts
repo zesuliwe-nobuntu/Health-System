@@ -120,10 +120,25 @@ export class HospitalController {
     return this.service.setBedReadiness(id, dto.readiness, req.user);
   }
 
+  @Get('prealerts')
+  @Roles(
+    Role.HOSPITAL_RECEPTION,
+    Role.CLINICIAN,
+    Role.DUTY_COORDINATOR,
+    Role.WARD_MANAGER,
+    Role.CLINICAL_SUPERVISOR,
+    Role.SYSTEM_ADMIN,
+    Role.CALL_HANDLER,
+  )
+  @ApiOperation({ summary: 'List pre-alerts scoped to the signed-in hospital when applicable' })
+  listPreAlerts(@Req() req: any) {
+    return this.service.listPreAlerts(req.user);
+  }
+
   @Get('prealerts/:id')
-  @Roles(Role.HOSPITAL_RECEPTION, Role.CLINICIAN, Role.DUTY_COORDINATOR, Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR)
+  @Roles(Role.HOSPITAL_RECEPTION, Role.CLINICIAN, Role.DUTY_COORDINATOR, Role.WARD_MANAGER, Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR, Role.SYSTEM_ADMIN)
   @ApiOperation({ summary: 'Get a single pre-alert by ID' })
-  getPreAlert(@Param('id') id: string) { return this.service.getPreAlert(id); }
+  getPreAlert(@Param('id') id: string, @Req() req: any) { return this.service.getPreAlert(id, req.user); }
 
   @Post('cases/:caseId/prealert')
   @Roles(Role.AMBULANCE_CREW)

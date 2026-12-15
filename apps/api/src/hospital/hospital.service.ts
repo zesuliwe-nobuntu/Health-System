@@ -1,8 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { BedReadiness, CaseStatus, PreAlertDto } from '@ecp/shared-types';
+import { BedReadiness, CaseStatus, PreAlertDto, Role } from '@ecp/shared-types';
 import { EscalationService } from '../notifications/escalation.service';
 import {
   CreateBedDto,
@@ -298,10 +298,43 @@ export class HospitalService {
     this.realtime.emitToRoom('dispatch', 'bed.updated', result);
     return result;
   }
-  async getPreAlert(id: string) {
-    const p = await this.prisma.preAlert.findUnique({ where: { id } });
-    if (!p) throw new NotFoundException({ code: 'PREALERT_NOT_FOUND', message: 'Pre-alert not found' });
-    return p;
+  private isHospitalScopedRole(role: string) {
+    return [Role.HOSPITAL_RECEPTION, Role.CLINICIAN, Role.DUTY_COORDINATOR, Role.WARD_MANAGER].includes(role as Role);
+  }
+
+  private assertPreAlertHospitalScope(hospitalId: string, actor: { role: string; hospitalId?: string }) {
+    if (this.isHospitalScopedRole(actor.role) && actor.hospitalId !== hospitalId) {
+      throw new ForbiddenException({ code: 'HOSPITAL_SCOPE_FORBIDDEN', message: 'You can only access pre-alerts for your hospital' });
+    }
+  }
+
+  private presentPreAlert(alert: any, actor: { role: string }) {
+    if (actor.role !== Role.HOSPITAL_RECEPTION) return alert;
+    const { clinicalSummary: _clinicalSummary, ...operationalAlert } = alert;
+    return operationalAlert;
+  }
+
+  async listPreAlerts(actor: { id: string; role: string; hospitalId?: string }) {
+    if (this.isHospitalScopedRole(actor.role) && !actor.hospitalId) {
+      throw new ForbiddenException({ code: 'HOSPITAL_SCOPE_REQUIRED', message: 'Your account is not assigned to a hospital' });
+    }
+    const alerts = await this.prisma.preAlert.findMany({
+      where: this.isHospitalScopedRole(actor.role) ? { hospitalId: actor.hospitalId } : {},
+      orderBy: { sentAt: 'desc' },
+      include: {
+        hospital: { select: { id: true, name: true } },
+        owner: { select: { id: true, fullName: true, role: true } },
+        case: { select: { id: true, caseNumber: true, status: true, priority: true } },
+      },
+    });
+    return alerts.map((alert: any) => this.presentPreAlert(alert, actor));
+  }
+
+  async getPreAlert(id: string, actor: { id: string; role: string; hospitalId?: string }) {
+    const alert = await this.prisma.preAlert.findUnique({ where: { id }, include: { owner: { select: { id: true, fullName: true, role: true } } } });
+    if (!alert) throw new NotFoundException({ code: 'PREALERT_NOT_FOUND', message: 'Pre-alert not found' });
+    this.assertPreAlertHospitalScope(alert.hospitalId, actor);
+    return this.presentPreAlert(alert, actor);
   }
 
   async preAlert(caseId: string, dto: PreAlertDto, actor: { id: string; role: string }) {
@@ -328,6 +361,7 @@ export class HospitalService {
         data: {
           caseId,
           hospitalId: dto.hospitalId,
+            ownerId: dutyCoordinator?.id,
           requiredService: dto.requiredService,
           clinicalSummary: dto.clinicalSummary,
           priority: dto.priority,
@@ -351,7 +385,10 @@ export class HospitalService {
       return alert;
     });
 
-    this.realtime.emitToRoom('hospital:' + dto.hospitalId, 'prealert.created', p);
+    // Reception shares the hospital room, so broadcast only non-clinical fields.
+    const { clinicalSummary: _clinicalSummary, ...operationalAlert } = p;
+    this.realtime.emitToRoom('dispatch', 'prealert.created', operationalAlert);
+    this.realtime.emitToRoom('hospital:' + dto.hospitalId, 'prealert.created', operationalAlert);
     await this.escalation.createAlert({ caseId, preAlertId: p.id, ownerId: dutyCoordinator?.id ?? null, kind: 'HOSPITAL_PREALERT' });
     return p;
   }
@@ -362,9 +399,10 @@ export class HospitalService {
     await this.prisma.caseEvent.create({ data: { caseId: p.caseId, type: 'PREALERT_ACKNOWLEDGED', authorId: actor.id, eventTime: new Date(), payload: { receivingClinician: body.receivingClinician } } });
     await this.audit.record({ actorId: actor.id, action: 'PREALERT_ACK', entity: 'PreAlert', entityId: id });
     await this.escalation.acknowledgePreAlert(id);
-    this.realtime.emitToRoom('case:' + p.caseId, 'prealert.acknowledged', updated);
-    this.realtime.emitToRoom('dispatch', 'prealert.acknowledged', updated);
-    return updated;
+      const { clinicalSummary: _clinicalSummary, ...operationalAlert } = updated;
+      this.realtime.emitToRoom('case:' + p.caseId, 'prealert.acknowledged', operationalAlert);
+      this.realtime.emitToRoom('dispatch', 'prealert.acknowledged', operationalAlert);
+      return this.presentPreAlert(updated, actor);
   }
   async recordArrival(caseId: string, actor: { id: string; role: string }) {
     const c = await this.prisma.emergencyCase.findUnique({ where: { id: caseId } });

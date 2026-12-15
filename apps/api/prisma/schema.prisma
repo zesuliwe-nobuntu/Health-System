@@ -120,6 +120,7 @@ model User {
   auditLogs        AuditLog[]
   mfaRecoveryCodes MfaRecoveryCode[]
   ownedCases       EmergencyCase[]   @relation("caseOwner")
+  ownedPreAlerts   PreAlert[]        @relation("preAlertOwner")
   staffProfile     StaffProfile?
 }
 
@@ -235,6 +236,7 @@ model Ward {
   beds       Bed[]
   staffingProfiles WardStaffingProfile[]
   shifts           Shift[]
+  careTasks        CareTask[]
 }
 
 model Bed {
@@ -255,6 +257,8 @@ model PreAlert {
   case               EmergencyCase @relation(fields: [caseId], references: [id])
   hospitalId         String
   hospital           Hospital      @relation(fields: [hospitalId], references: [id])
+  ownerId            String?
+  owner              User?         @relation("preAlertOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   requiredService    String
   clinicalSummary    String
   priority           Priority
@@ -267,6 +271,8 @@ model PreAlert {
   receivingClinician String?
   bedId              String?
   escalationLevel    Int           @default(0)
+
+  @@index([ownerId])
 }
 
 model LocationPing {
@@ -404,4 +410,34 @@ model StaffAvailability {
   recordedAt     DateTime                @default(now())
 
   @@index([staffProfileId])
+}
+
+model CareTask {
+  id               String         @id @default(cuid())
+  caseId           String?
+  case             EmergencyCase? @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  wardId           String
+  ward             Ward           @relation(fields: [wardId], references: [id])
+  taskType         String
+  description      String
+  assigneeId       String
+  authorId         String
+  dueAt            DateTime
+  status           CareTaskStatus @default(DUE)
+  outcome          String?
+  deferralReason   String?
+  completedAt      DateTime?
+  deferredAt       DateTime?
+  flaggedForReview Boolean        @default(false)
+  flagNote         String?
+  escalated        Boolean        @default(false)
+  eventTime        DateTime       @default(now())
+  uploadTime       DateTime       @default(now())
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([wardId, status])
+  @@index([caseId])
+  @@index([assigneeId])
+  @@index([dueAt, status])
 }
