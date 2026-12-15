@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { BedReadiness } from '@ecp/shared-types';
 import { HospitalService } from './hospital.service';
 
@@ -35,6 +35,7 @@ describe('HospitalService (BE-HOSP-01)', () => {
         delete: jest.fn(),
       },
       preAlert: {
+        findMany: jest.fn(),
         findUnique: jest.fn(),
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
@@ -71,6 +72,47 @@ describe('HospitalService (BE-HOSP-01)', () => {
   it('throws NotFoundException when getting a missing hospital', async () => {
     prisma.hospital.findUnique.mockResolvedValue(null);
     await expect(service.getHospital('missing')).rejects.toThrow(NotFoundException);
+  });
+
+  it('lists pre-alerts for the signed-in hospital and hides clinical details from reception', async () => {
+    prisma.preAlert.findMany.mockResolvedValue([
+      { id: 'pa1', hospitalId: 'h1', clinicalSummary: 'Sensitive detail', status: 'PENDING' },
+    ]);
+
+    const result = await service.listPreAlerts({
+      id: 'reception-1',
+      role: 'HOSPITAL_RECEPTION',
+      hospitalId: 'h1',
+    });
+
+    expect(prisma.preAlert.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { hospitalId: 'h1' },
+    }));
+    expect(result[0].clinicalSummary).toBeUndefined();
+  });
+
+  it('keeps clinical details visible to clinicians in their hospital', async () => {
+    prisma.preAlert.findMany.mockResolvedValue([
+      { id: 'pa1', hospitalId: 'h1', clinicalSummary: 'Clinical detail' },
+    ]);
+
+    const result = await service.listPreAlerts({
+      id: 'clinician-1',
+      role: 'CLINICIAN',
+      hospitalId: 'h1',
+    });
+
+    expect(result[0].clinicalSummary).toBe('Clinical detail');
+  });
+
+  it('prevents hospital users from reading another hospital\'s pre-alert', async () => {
+    prisma.preAlert.findUnique.mockResolvedValue({ id: 'pa1', hospitalId: 'h2' });
+
+    await expect(service.getPreAlert('pa1', {
+      id: 'reception-1',
+      role: 'HOSPITAL_RECEPTION',
+      hospitalId: 'h1',
+    })).rejects.toThrow(ForbiddenException);
   });
 
   it('lists hospital services', async () => {
@@ -201,12 +243,40 @@ describe('HospitalService (BE-HOSP-01)', () => {
   });
 
   // ── Issue 3: pre-alert uses duty coordinator as escalation owner ──────────
+  it('hides clinical details from reception acknowledgement responses and events', async () => {
+    prisma.preAlert.findUnique.mockResolvedValue({ id: 'pa1', caseId: 'c1' });
+    prisma.preAlert.update.mockResolvedValue({
+      id: 'pa1', caseId: 'c1', status: 'ACKNOWLEDGED', clinicalSummary: 'Sensitive details',
+    });
+    prisma.caseEvent.create.mockResolvedValue({});
+
+    const result = await service.acknowledgePreAlert(
+      'pa1',
+      { receivingClinician: 'Dr Smith' },
+      { id: 'reception-1', role: 'HOSPITAL_RECEPTION' },
+    );
+
+    expect(result).not.toHaveProperty('clinicalSummary');
+    for (const [, event, payload] of realtime.emitToRoom.mock.calls) {
+      if (event === 'prealert.acknowledged') expect(payload).not.toHaveProperty('clinicalSummary');
+    }
+  });
+
   it('sends pre-alert escalation with the hospital duty coordinator as owner', async () => {
     prisma.preAlert.findFirst = jest.fn().mockResolvedValue(null);
     prisma.user.findFirst = jest.fn().mockResolvedValue({ id: 'dc-1' });
-    prisma.preAlert.create.mockResolvedValue({ id: 'pa1', caseId: 'c1', hospitalId: 'h1' });
+    prisma.preAlert.create.mockResolvedValue({
+      id: 'pa1', caseId: 'c1', hospitalId: 'h1', clinicalSummary: 'Sensitive details',
+    });
     prisma.emergencyCase.update.mockResolvedValue({});
     await service.preAlert('c1', { hospitalId: 'h1', requiredService: 'TRAUMA', clinicalSummary: 'head injury', priority: 'P1' as any }, actor);
+    expect(prisma.preAlert.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ ownerId: 'dc-1' }),
+    }));
+    const createdAlertEvent = realtime.emitToRoom.mock.calls.find(
+      ([room, event]: [string, string]) => room === 'hospital:h1' && event === 'prealert.created',
+    );
+    expect(createdAlertEvent?.[2]).not.toHaveProperty('clinicalSummary');
     expect(escalation.createAlert).toHaveBeenCalledWith(
       expect.objectContaining({ ownerId: 'dc-1', kind: 'HOSPITAL_PREALERT' }),
     );

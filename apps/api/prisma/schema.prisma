@@ -120,6 +120,7 @@ model User {
   auditLogs        AuditLog[]
   mfaRecoveryCodes MfaRecoveryCode[]
   ownedCases       EmergencyCase[]   @relation("caseOwner")
+  ownedPreAlerts   PreAlert[]        @relation("preAlertOwner")
   staffProfile     StaffProfile?
 }
 
@@ -256,6 +257,8 @@ model PreAlert {
   case               EmergencyCase @relation(fields: [caseId], references: [id])
   hospitalId         String
   hospital           Hospital      @relation(fields: [hospitalId], references: [id])
+  ownerId            String?
+  owner              User?         @relation("preAlertOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   requiredService    String
   clinicalSummary    String
   priority           Priority
@@ -268,6 +271,8 @@ model PreAlert {
   receivingClinician String?
   bedId              String?
   escalationLevel    Int           @default(0)
+
+  @@index([ownerId])
 }
 
 model LocationPing {

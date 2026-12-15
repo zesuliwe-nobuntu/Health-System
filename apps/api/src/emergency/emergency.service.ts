@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EncryptionService } from '../common/encryption.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { CaseStatus, CreateEmergencyRequestDto, CASE_TRANSITIONS, Role } from '@ecp/shared-types';
 
 @Injectable()
@@ -10,6 +11,7 @@ export class EmergencyService {
     private prisma: PrismaService,
     private audit: AuditService,
     private encryption: EncryptionService,
+    private realtime: RealtimeGateway,
   ) {}
 
   private async nextCaseNumber(region: string) {
@@ -213,6 +215,30 @@ export class EmergencyService {
     });
     await this.audit.record({ actorId: actor.id, action: 'STAFF_ADVICE', entity: 'EmergencyCase', entityId: caseId });
     return event;
+  }
+
+  /** Reassigns an open case to an active call handler and records the handoff. */
+  async reassignCase(caseId: string, ownerId: string, reason: string, actor: { id: string; role: string }) {
+    const trimmedReason = reason?.trim() ?? '';
+    if (trimmedReason.length < 5) throw new BadRequestException({ code: 'INVALID_REASON', message: 'A reassignment reason of at least 5 characters is required' });
+    const [existing, nextOwner] = await Promise.all([
+      this.prisma.emergencyCase.findUnique({ where: { id: caseId }, select: { id: true, ownerId: true, status: true } }),
+      this.prisma.user.findUnique({ where: { id: ownerId }, select: { id: true, role: true, active: true, fullName: true } }),
+    ]);
+    if (!existing) throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
+    if (existing.status === CaseStatus.CLOSED) throw new BadRequestException({ code: 'CASE_CLOSED', message: 'A closed case cannot be reassigned' });
+    if (!nextOwner || !nextOwner.active || nextOwner.role !== Role.CALL_HANDLER) throw new BadRequestException({ code: 'INVALID_CASE_OWNER', message: 'The new owner must be an active call handler' });
+    if (existing.ownerId === ownerId) throw new BadRequestException({ code: 'OWNER_UNCHANGED', message: 'The case already has this owner' });
+    const eventTime = new Date();
+    const updated = await this.prisma.emergencyCase.update({
+      where: { id: caseId },
+      data: { ownerId, events: { create: { type: 'CASE_REASSIGNED', authorId: actor.id, eventTime, payload: { previousOwnerId: existing.ownerId, ownerId, reason: trimmedReason } } } },
+    });
+    await this.audit.record({ actorId: actor.id, action: 'CASE_REASSIGNED', entity: 'EmergencyCase', entityId: caseId, before: { ownerId: existing.ownerId }, after: { ownerId, ownerName: nextOwner.fullName }, reason: trimmedReason });
+    const update = { caseId, previousOwnerId: existing.ownerId, ownerId, ownerName: nextOwner.fullName, eventTime };
+    this.realtime.emitToRoom('dispatch', 'queue.owner-changed', update);
+    this.realtime.emitToCase(caseId, 'case.updated', updated);
+    return updated;
   }
 
   private stripClinicalFields(value: any): any {

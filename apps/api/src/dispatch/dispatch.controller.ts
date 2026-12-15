@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { AmbulanceStatus, Role } from '@ecp/shared-types';
 import { IsBoolean, IsIn, IsOptional, IsString } from 'class-validator';
 import { DispatchService } from './dispatch.service';
@@ -8,8 +8,14 @@ import { Roles } from '../common/auth.decorators';
 import { RolesGuard } from '../common/roles.guard';
 
 class AssignDto {
+  @ApiProperty({ example: 'ambulance-id' })
   @IsString()
   ambulanceId!: string;
+
+  @ApiPropertyOptional({ example: 'hospital-id', description: 'Optional receiving hospital destination' })
+  @IsOptional()
+  @IsString()
+  hospitalId?: string;
 }
 
 class RespondDto {
@@ -60,8 +66,10 @@ export class DispatchController {
   @Post('cases/:caseId/assign')
   @Roles(Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR)
   @ApiOperation({ summary: 'Assign an available ambulance to an emergency case' })
+  @ApiParam({ name: 'caseId', description: 'Emergency case ID' })
+  @ApiBody({ type: AssignDto })
   assign(@Param('caseId') caseId: string, @Body() dto: AssignDto, @Req() req: any) {
-    return this.service.assign(caseId, dto.ambulanceId, req.user);
+    return this.service.assign(caseId, dto.ambulanceId, req.user, dto.hospitalId);
   }
 
   @Post('cases/:caseId/assignments/:assignmentId/respond')

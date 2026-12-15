@@ -53,14 +53,23 @@ export class DispatchService {
   }
 
   /** Assigns a ready ambulance to a case inside a transaction and schedules an ack timeout alert. */
-  async assign(caseId: string, ambulanceId: string, actor: { id: string; role: string }) {
-    const [c, amb] = await Promise.all([
+  async assign(
+    caseId: string,
+    ambulanceId: string,
+    actor: { id: string; role: string },
+    hospitalId?: string,
+  ) {
+    const [c, amb, hospital] = await Promise.all([
       this.prisma.emergencyCase.findUnique({ where: { id: caseId } }),
       this.prisma.ambulance.findUnique({ where: { id: ambulanceId } }),
+      hospitalId ? this.prisma.hospital.findUnique({ where: { id: hospitalId }, select: { id: true } }) : null,
     ]);
     if (!c) throw new NotFoundException({ code: 'CASE_NOT_FOUND', message: 'Case not found' });
     if (!amb) {
       throw new NotFoundException({ code: 'AMBULANCE_NOT_FOUND', message: 'Ambulance not found' });
+    }
+    if (hospitalId && !hospital) {
+      throw new NotFoundException({ code: 'HOSPITAL_NOT_FOUND', message: 'Destination hospital not found' });
     }
     if (!this.isAmbulanceReady(amb)) {
       throw new BadRequestException({
@@ -87,12 +96,13 @@ export class DispatchService {
         data: {
           status: CaseStatus.ASSIGNED,
           assignedAmbulanceId: ambulanceId,
+          ...(hospitalId ? { hospitalId } : {}),
           events: {
             create: {
               type: 'DISPATCH_ASSIGNED',
               authorId: actor.id,
               eventTime: now,
-              payload: { ambulanceId, callSign: amb.callSign },
+              payload: { ambulanceId, callSign: amb.callSign, ...(hospitalId ? { hospitalId } : {}) },
             },
           },
         },
@@ -105,7 +115,7 @@ export class DispatchService {
       action: 'DISPATCH_ASSIGN',
       entity: 'EmergencyCase',
       entityId: caseId,
-      after: { ambulanceId },
+      after: { ambulanceId, ...(hospitalId ? { hospitalId } : {}) },
     });
     this.realtime.emitToCase(caseId, 'case.updated', result.updated);
     this.realtime.emitToRoom('dispatch', 'ambulance.updated', {

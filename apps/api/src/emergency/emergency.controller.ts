@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiProperty, ApiTags } from '@nestjs/swagger';
 import {
   IsArray,
   IsIn,
@@ -79,10 +79,24 @@ class PriorityDto {
 }
 
 class AdviceDto {
+  @ApiProperty({ example: 'Keep the patient warm and monitor breathing.' })
   @IsString()
   @MinLength(1)
   @MaxLength(2000)
   advice!: string;
+}
+
+class ReassignCaseDto {
+  @ApiProperty({ example: 'active-call-handler-user-id' })
+  @IsString()
+  @IsNotEmpty()
+  ownerId!: string;
+
+  @ApiProperty({ example: 'Shift handover', minLength: 5, maxLength: 500 })
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  reason!: string;
 }
 
 @ApiTags('Emergency')
@@ -122,8 +136,22 @@ export class EmergencyController {
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Roles(Role.CALL_HANDLER, Role.CLINICAL_SUPERVISOR)
   @ApiOperation({ summary: 'Record staff advice on a case timeline' })
+  @ApiParam({ name: 'id', description: 'Emergency case ID' })
+  @ApiBody({ type: AdviceDto })
   advice(@Param('id') id: string, @Body() dto: AdviceDto, @Req() req: any) {
     return this.service.recordAdvice(id, dto.advice, req.user);
+  }
+
+  @Post('cases/:id/reassign')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(Role.CLINICAL_SUPERVISOR)
+  @ApiOperation({ summary: 'Reassign a case to an active call handler' })
+  @ApiParam({ name: 'id', description: 'Emergency case ID' })
+  @ApiBody({ type: ReassignCaseDto })
+  reassign(@Param('id') id: string, @Body() dto: ReassignCaseDto, @Req() req: any) {
+    return this.service.reassignCase(id, dto.ownerId, dto.reason, req.user);
   }
 
   @Post('cases/:id/close')

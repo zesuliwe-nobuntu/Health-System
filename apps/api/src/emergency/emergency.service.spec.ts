@@ -22,10 +22,11 @@ describe('EmergencyService guards and transitions', () => {
     prisma = {
       emergencyCase: { findUnique: jest.fn(), update: jest.fn() },
       caseEvent: { create: jest.fn(), findMany: jest.fn() },
+      user: { findUnique: jest.fn() },
     };
     audit = { record: jest.fn().mockResolvedValue(undefined) };
     encryption = { encrypt: jest.fn((v) => v), decrypt: jest.fn((v) => v) };
-    service = new EmergencyService(prisma, audit, encryption);
+    service = new EmergencyService(prisma, audit, encryption, { emitToRoom: jest.fn(), emitToCase: jest.fn() } as any);
   });
 
   it('rejects triage on a closed case', async () => {
@@ -69,6 +70,21 @@ describe('EmergencyService guards and transitions', () => {
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ actorId: 'handler-1', action: 'STAFF_ADVICE', entityId: 'c1' }),
     );
+  });
+
+  it('reassigns an open case to an active call handler and records the handoff', async () => {
+    prisma.emergencyCase.findUnique.mockResolvedValue({ id: 'c1', ownerId: 'handler-old', status: CaseStatus.TRIAGED });
+    prisma.user.findUnique.mockResolvedValue({ id: 'handler-new', role: Role.CALL_HANDLER, active: true, fullName: 'New Handler' });
+    prisma.emergencyCase.update.mockImplementation(({ data }: { data: any }) => Promise.resolve({ id: 'c1', ...data }));
+
+    const result = await service.reassignCase('c1', 'handler-new', 'Shift handover', { id: 'supervisor-1', role: Role.CLINICAL_SUPERVISOR });
+
+    expect(result.ownerId).toBe('handler-new');
+    expect(prisma.emergencyCase.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'c1' },
+      data: expect.objectContaining({ ownerId: 'handler-new', events: { create: expect.objectContaining({ type: 'CASE_REASSIGNED', authorId: 'supervisor-1' }) } }),
+    }));
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'CASE_REASSIGNED', entityId: 'c1' }));
   });
 
   it('blocks ambulance crew from viewing a case not assigned to their vehicle', async () => {

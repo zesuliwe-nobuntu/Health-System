@@ -53,10 +53,49 @@ export class NotificationsProcessor implements OnModuleInit, OnModuleDestroy {
   private async escalatePendingPreAlerts(caseId: string) {
     const alerts = await this.prisma.preAlert.findMany({ where: { caseId, status: 'PENDING' } });
     for (const al of alerts) {
-      await this.prisma.preAlert.update({ where: { id: al.id }, data: { status: 'ESCALATED', escalationLevel: { increment: 1 } } });
-      await this.prisma.caseEvent.create({ data: { caseId, type: 'PREALERT_ESCALATED', eventTime: new Date(), payload: { preAlertId: al.id } } });
-      this.realtime.emitToRoom(`hospital:${al.hospitalId}`, 'prealert.escalated', { id: al.id });
-      this.realtime.emitToRoom('dispatch', 'prealert.escalated', { id: al.id, caseId });
+      const nextOwner = await this.prisma.user.findFirst({
+        where: {
+          hospitalId: al.hospitalId,
+          role: 'CLINICIAN',
+          active: true,
+          ...(al.ownerId ? { id: { not: al.ownerId } } : {}),
+        },
+        select: { id: true, fullName: true },
+        orderBy: { createdAt: 'asc' },
+      }) ?? await this.prisma.user.findFirst({
+        where: {
+          role: 'CLINICAL_SUPERVISOR',
+          active: true,
+          ...(al.ownerId ? { id: { not: al.ownerId } } : {}),
+        },
+        select: { id: true, fullName: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      const ownerId = nextOwner?.id ?? al.ownerId ?? null;
+      const escalationLevel = al.escalationLevel + 1;
+      const eventTime = new Date();
+      await this.prisma.preAlert.update({
+        where: { id: al.id },
+        data: { status: 'ESCALATED', escalationLevel, ownerId },
+      });
+      await this.prisma.caseEvent.create({
+        data: {
+          caseId,
+          type: 'PREALERT_ESCALATED',
+          eventTime,
+          payload: { preAlertId: al.id, ownerId, ownerName: nextOwner?.fullName ?? null, escalationLevel },
+        },
+      });
+      await this.audit.record({
+        action: 'PREALERT_ESCALATED',
+        entity: 'PreAlert',
+        entityId: al.id,
+        before: { ownerId: al.ownerId, status: al.status, escalationLevel: al.escalationLevel },
+        after: { ownerId, status: 'ESCALATED', escalationLevel },
+      });
+      const update = { id: al.id, caseId, ownerId, ownerName: nextOwner?.fullName ?? null, escalationLevel, eventTime };
+      this.realtime.emitToRoom(`hospital:${al.hospitalId}`, 'prealert.escalated', update);
+      this.realtime.emitToRoom('dispatch', 'prealert.escalated', update);
     }
   }
 
