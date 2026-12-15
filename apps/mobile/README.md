@@ -108,11 +108,13 @@ Patient emergency requests do not require an authenticated account.
 
 A typed API client is used to communicate with the backend.
 
-The API base URL is configured using:
+The API base URL can be set in `apps/mobile/.env` with `EXPO_PUBLIC_API_URL`. For a physical phone, the patient screen can infer the computer's private LAN address from the Expo development server; an explicit variable overrides that inference:
 
-EXPO_PUBLIC_API_URL
+```env
+EXPO_PUBLIC_API_URL=http://192.168.1.25:3001
+```
 
-The default development URL is currently configured in the API client and must be adjusted for the target simulator or physical device.
+Replace the example address with the API computer's current LAN IP. Keep the phone and computer on the same Wi-Fi, allow inbound port 3001 through the computer firewall, and restart Expo after changing the variable (`npx expo start --clear`). `localhost` is appropriate only when the app and API run on the same machine.
 
 ## 8. Application Providers
 
